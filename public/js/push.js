@@ -7,9 +7,40 @@ export const isAndroid = /Android/.test(ua);
 export const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
+// Browser deste aparelho, para mostrar os passos certos da instalação.
+// "app": página aberta dentro de outra aplicação (Facebook, Instagram, aplicação da Google…), onde não se pode instalar.
+export const browser = (() => {
+  if (/FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|Snapchat|musical_ly|BytedanceWebview|TikTok|Line\/|; wv\)/.test(ua)) return 'app';
+  if (isIOS) return /CriOS/.test(ua) ? 'chrome' : /FxiOS/.test(ua) ? 'firefox' : /EdgiOS/.test(ua) ? 'edge' : /Safari\//.test(ua) && !/GSA\//.test(ua) ? 'safari' : 'app';
+  if (/SamsungBrowser/.test(ua)) return 'samsung';
+  // Browsers dos fabricantes (Xiaomi, Huawei, Oppo…): dizem-se "Chrome", mas com "Version/4.0", e não instalam aplicações.
+  if (isAndroid && /Version\/\d|MiuiBrowser|HuaweiBrowser|HeyTapBrowser|VivoBrowser|UCBrowser/.test(ua)) return 'outro';
+  if (/Edg(A)?\//.test(ua)) return 'edge';
+  if (/OPR\/|OPX\//.test(ua)) return 'opera';
+  if (/Firefox\//.test(ua)) return 'firefox';
+  if (/Chrome\//.test(ua)) return 'chrome';
+  if (/Safari\//.test(ua)) return 'safari';
+  return 'outro';
+})();
+const BROWSER_NAMES = { safari: 'Safari', chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', samsung: 'Samsung Internet', opera: 'Opera', app: 'dentro de outra aplicação' };
+const systemName = () => (isIOS ? (/iPhone|iPod/.test(ua) ? 'iPhone' : 'iPad') : isAndroid ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : 'Computador');
+// "iPhone · Safari", "Android · Samsung Internet"… (aparece na página Conta, para se saber o que este aparelho está a usar).
+export const hereName = () => [systemName(), BROWSER_NAMES[browser]].filter(Boolean).join(' · ');
+
+// O Chrome e o Edge só oferecem a instalação quando acham que a aplicação ainda não está instalada e já foi usada um pouco.
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; document.dispatchEvent(new Event('installable')); });
-window.addEventListener('appinstalled', () => { installEvent = null; });
+window.addEventListener('appinstalled', () => { installEvent = null; document.dispatchEvent(new Event('installable')); });
+
+// Se a aplicação já está instalada neste aparelho, mesmo quando se abre no browser (só no Chrome e no Edge,
+// graças a "related_applications" no manifesto; nos outros, não se sabe). Nunca espera mais de 1,5 segundos.
+async function installedHere() {
+  if (!navigator.getInstalledRelatedApps) return false;
+  try {
+    const apps = await Promise.race([navigator.getInstalledRelatedApps(), new Promise(r => setTimeout(() => r([]), 1500))]);
+    return apps.length > 0;
+  } catch { return false; }
+}
 
 export const canInstall = () => Boolean(installEvent);
 export async function promptInstall() {
@@ -40,7 +71,8 @@ async function subscription() {
 
 // on, off, denied, needs-install (iPhone fora do ecrã principal) ou unsupported.
 export async function pushState() {
-  const base = { ios: isIOS, android: isAndroid, standalone: isStandalone(), canInstall: canInstall() };
+  const base = { ios: isIOS, android: isAndroid, standalone: isStandalone(), canInstall: canInstall(), browser, here: hereName() };
+  base.installed = !base.standalone && !base.canInstall && await installedHere();
   if (isIOS && !isStandalone()) return { ...base, state: 'needs-install' };
   if (!supported()) return { ...base, state: 'unsupported' };
   if (Notification.permission === 'denied') return { ...base, state: 'denied' };

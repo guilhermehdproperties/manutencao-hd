@@ -298,15 +298,33 @@ export function renderReport(s) {
 
 /* ---------- conta ---------- */
 
+// Instalar no ecrã principal: o botão só existe quando o browser o permite (Chrome e Edge, no Android e no computador).
+// No iPhone, a Apple só deixa instalar pelo Safari (Partilhar → Adicionar ao ecrã principal); nos outros casos, mostram-se os passos.
 function installCard(p) {
+  const copy = html`<button class="btn btn-ghost btn-sm" type="button" data-action="copy-link">${icon('copy', 'ico sm')}Copiar o endereço</button>`;
+  const opened = html`<li>Abra a aplicação pelo ícone novo, <b>Gestão HD</b>.</li>`;
   let body;
   if (p.standalone) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada neste aparelho</b><p>Abra-a sempre pelo ícone no ecrã principal.</p></div></div>`;
-  else if (p.ios) body = html`<ol class="steps"><li>Abra este endereço no <b>Safari</b>.</li><li>Toque no botão <b>Partilhar</b> ${icon('share', 'ico sm')} em baixo.</li>
-    <li>Escolha <b>Adicionar ao ecrã principal</b> e depois <b>Adicionar</b>.</li><li>Abra a aplicação pelo ícone novo e entre outra vez com o seu nome de utilizador e palavra-passe.</li></ol>`;
+  else if (p.installed) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada neste aparelho</b><p>Está a abri-la no browser. Use antes o ícone <b>Gestão HD</b> no ecrã principal (ou na lista das aplicações).</p></div></div>`;
   else if (p.canInstall) body = html`<p class="big-note">Fica com um ícone no ecrã principal e abre como uma aplicação normal.</p><div><button class="btn btn-primary" type="button" data-action="install">${icon('phone')}Instalar aplicação</button></div>`;
-  else if (p.android) body = html`<ol class="steps"><li>No Chrome, toque no menu <b>⋮</b> no canto de cima.</li><li>Escolha <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</li><li>Abra a aplicação pelo ícone novo.</li></ol>`;
-  else body = html`<p class="big-note">No computador, use o Chrome ou o Edge: no menu, escolha <b>Instalar</b> esta página como aplicação. No telemóvel, abra este endereço e siga os passos que aparecem aqui.</p>`;
-  return html`<section class="card"><div class="card-h"><h2>Instalar no ecrã principal</h2></div><div class="card-b">${body}</div></section>`;
+  else if (p.browser === 'app') body = html`<p class="big-note">Esta página está aberta dentro de outra aplicação (por exemplo, o Facebook, o Instagram ou a aplicação da Google), onde não é possível instalar.</p>
+    <ol class="steps"><li>Copie o endereço: ${copy}</li><li>Abra o <b>${p.ios ? 'Safari' : 'Chrome'}</b>, cole o endereço na barra de cima e entre.</li><li>Volte a esta página (Conta) e siga os passos que aparecerem.</li></ol>`;
+  else if (p.ios && p.browser !== 'safari') body = html`<p class="big-note">No ${(p.here || '').startsWith('iPad') ? 'iPad' : 'iPhone'}, a aplicação instala-se pelo Safari.</p>
+    <ol class="steps"><li>Copie o endereço: ${copy}</li><li>Abra o <b>Safari</b>, cole o endereço na barra e entre.</li><li>Volte a esta página (Conta) e siga os passos que aparecerem.</li></ol>`;
+  else if (p.ios) body = html`<ol class="steps"><li>Toque no botão <b>Partilhar</b> ${icon('share', 'ico sm')} do Safari (no iOS 26, está dentro do botão <b>⋯</b>).</li>
+    <li>Escolha <b>Adicionar ao ecrã principal</b> e depois <b>Adicionar</b>.</li><li>Abra a aplicação pelo ícone novo, <b>Gestão HD</b>, e entre outra vez com o seu nome de utilizador e palavra-passe.</li></ol>
+    <p class="hint">Aqui não há um botão para instalar: a Apple só permite fazê-lo assim, no Safari.</p>`;
+  else if (p.android && p.browser === 'samsung') body = html`<ol class="steps"><li>Toque no menu <b>≡</b> (em baixo, à direita).</li><li>Escolha <b>Adicionar página a</b> e depois <b>Ecrã principal</b>.</li>${opened}</ol>`;
+  else if (p.android && p.browser === 'firefox') body = html`<ol class="steps"><li>Toque no menu <b>⋮</b>.</li><li>Escolha <b>Instalar</b> (ou <b>Adicionar ao ecrã principal</b>).</li>${opened}</ol>`;
+  else if (p.android && ['chrome', 'edge', 'opera'].includes(p.browser)) body = html`<p class="big-note">O botão para instalar aparece aqui quando o browser o permitir (às vezes, só depois de usar a aplicação durante alguns segundos). Também pode instalar já:</p>
+    <ol class="steps"><li>Toque no menu <b>${p.browser === 'chrome' ? '⋮' : '⋯'}</b> do browser.</li><li>Escolha <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b>) e confirme.</li>${opened}</ol>
+    ${p.browser === 'chrome' ? html`<p class="hint">Se abriu esta página a partir do email ou de outra aplicação e não encontra esta opção, escolha primeiro <b>Abrir no Chrome</b> no mesmo menu.</p>` : ''}`;
+  else if (p.android) body = html`<p class="big-note">Este browser pode não permitir instalar. Use o Chrome:</p>
+    <ol class="steps"><li>Copie o endereço: ${copy}</li><li>Abra o <b>Chrome</b>, cole o endereço e entre.</li><li>Volte a esta página (Conta) e siga os passos que aparecerem.</li></ol>`;
+  else if (['chrome', 'edge'].includes(p.browser)) body = html`<p class="big-note">Clique no ícone de instalar, à direita na barra do endereço. Se não aparecer, procure <b>Instalar</b> no menu ${p.browser === 'chrome' ? html`<b>⋮</b> (em <b>Transmitir, guardar e partilhar</b>)` : html`<b>⋯</b> (em <b>Aplicações</b>)`}.</p>`;
+  else if (p.browser === 'safari') body = html`<p class="big-note">No Safari do Mac, abra o menu <b>Ficheiro</b> e escolha <b>Adicionar à Dock</b>.</p>`;
+  else body = html`<p class="big-note">Este browser não instala aplicações. No computador, use o Chrome ou o Edge. No telemóvel, abra este endereço e siga os passos que aparecerem aqui.</p>`;
+  return html`<section class="card"><div class="card-h"><h2>Instalar no ecrã principal</h2></div><div class="card-b">${body}${p.here && !p.standalone ? html`<p class="hint">Este aparelho: ${p.here}</p>` : ''}</div></section>`;
 }
 
 function pushCard(s) {
@@ -317,7 +335,7 @@ function pushCard(s) {
       <button class="btn btn-ghost" type="button" data-action="push-off">${icon('bell-off', 'ico sm')}Desativar</button></div>`,
     off: html`<p class="big-note">Ative para receber um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa.</p>
       <div><button class="btn btn-primary" type="button" data-action="push-on">${icon('bell')}Ativar notificações</button></div>`,
-    denied: html`<div class="notice warn" style="margin:0">${icon('bell-off')}<div><b>As notificações estão bloqueadas</b><p>${s.push?.ios ? 'Abra Definições → Notificações → Manutenção e ative "Permitir notificações".' : 'Nas definições do browser ou do telemóvel, permita as notificações deste site e volte aqui.'}</p></div></div>`,
+    denied: html`<div class="notice warn" style="margin:0">${icon('bell-off')}<div><b>As notificações estão bloqueadas</b><p>${s.push?.ios ? 'Abra Definições → Notificações → Gestão HD e ative "Permitir notificações".' : 'Nas definições do browser ou do telemóvel, permita as notificações deste site e volte aqui.'}</p></div></div>`,
     'needs-install': html`<div class="notice info" style="margin:0">${icon('phone')}<div><b>Primeiro, adicione ao ecrã principal</b><p>No iPhone, as notificações só funcionam com a aplicação aberta pelo ícone do ecrã principal. Siga os passos acima.</p></div></div>`,
     unsupported: html`<p class="big-note">Este browser não permite notificações. No telemóvel, use o Chrome (Android) ou o Safari (iPhone, iOS 16.4 ou mais recente).</p>`,
   }[p.state];

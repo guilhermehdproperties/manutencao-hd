@@ -295,6 +295,12 @@ const actions = {
   },
   'dismiss-push': () => { storage.set('push-dismissed', '1'); state.push.dismissed = true; draw(); },
   install: async () => { if (await promptInstall()) toast('Aplicação instalada no ecrã principal.'); await refreshPush(); draw(); },
+  // Para abrir a aplicação noutro browser (por exemplo, quando a página foi aberta dentro do Facebook).
+  'copy-link': async () => {
+    const url = `${location.origin}/`;
+    try { await navigator.clipboard.writeText(url); toast('Endereço copiado. Agora cole-o no browser.'); }
+    catch { toast(`Não foi possível copiar. O endereço é ${url}`, true); }
+  },
   'change-password': () => openPasswordForm(state),
   logout: async () => {
     await disablePush().catch(() => {});
