@@ -219,6 +219,9 @@ mark{background:oklch(93% .08 95);color:inherit;border-radius:3px;padding:0 1px}
 .hcard .h-addr{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .hcard .h-stats{display:flex;gap:6px;flex-wrap:wrap}
 .hcard.archived{opacity:.6}
+.result-count{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px;font-size:13px;color:var(--muted)}
+.zone-picks{margin-top:2px}
+.zone-picks .chip{height:28px;padding:0 10px;font-size:12.5px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
 
 /* Orçamentos: separadores, fases (pipeline), quadro e cartões */

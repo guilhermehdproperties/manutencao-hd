@@ -158,9 +158,10 @@ async function migrate(D) {
 
 const columnsOf = async (D, table) => (await D.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
 
-// Colunas acrescentadas depois da primeira versão (pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas).
+// Colunas acrescentadas depois da primeira versão (zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas).
 // Só se acrescenta; nada é apagado. Os estados antigos dos orçamentos passam para as fases novas.
 const ADDED = {
+  houses: { zone: 'TEXT' },
   quotes: { supplier_id: 'INTEGER REFERENCES suppliers(id)', group_id: 'INTEGER', final_amount: 'REAL', paid_at: 'TEXT', stage_at: 'TEXT' },
   files: { kind: "TEXT NOT NULL DEFAULT 'orcamento'" },
   tasks: { quote_id: 'INTEGER REFERENCES quotes(id) ON DELETE SET NULL' },

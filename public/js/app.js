@@ -2,7 +2,8 @@
 import { api, html, icon, toast, closeModal, modalOpen, submitModal } from './core.js';
 import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
-import { renderCalendar, renderTasks, renderHouses, houseCards, renderHouse, renderPeople, renderAccount, renderReport } from './views.js';
+import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport } from './views.js';
+import { emptyHouseFilter } from './houses.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
@@ -14,7 +15,7 @@ const state = {
   month: null, selected: null, person: null,
   monthTasks: [], list: [], quotes: [], houses: [], house: null, people: [], report: null,
   suppliers: [], supplier: null, spending: null,
-  quoteFilter: { q: '', house: '', stage: 'curso' }, houseQuery: '', supplierQuery: '',
+  quoteFilter: { q: '', house: '', stage: 'curso' }, houseFilter: emptyHouseFilter(), supplierQuery: '',
   push: null, flash: null, flashQuote: null, loadedAt: 0,
 };
 
@@ -212,6 +213,18 @@ const actions = {
     const year = Number(el.dataset.step) ? state.spending.year + Number(el.dataset.step) : thisYear;
     location.hash = year === thisYear ? 'gastos' : `gastos-${year}`;
   },
+  'house-chip': el => {
+    const k = el.dataset.key;
+    state.houseFilter[k] = !state.houseFilter[k];
+    redrawHouses();
+  },
+  'house-clear': () => {
+    state.houseFilter = { ...emptyHouseFilter(), archived: state.houseFilter.archived };
+    const search = document.getElementById('houseSearch'), zone = document.getElementById('houseZone');
+    if (search) search.value = '';
+    if (zone) zone.value = '';
+    redrawHouses();
+  },
   'new-house': () => openHouseForm(state, null, afterHouse),
   'edit-house': () => openHouseForm(state, state.house.house, afterHouse),
   'new-person': () => openPersonForm(state, null, async () => { await loadMe(); show({ keepScroll: true }); }),
@@ -269,10 +282,17 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && modalOpen() && e.target.matches('.modal-b input:not([type=checkbox]):not([type=file])')) { e.preventDefault(); submitModal(); }
 });
 
+// Casas: só se volta a desenhar a lista e os botões de filtro (a pesquisa mantém o teclado aberto no telemóvel).
+function redrawHouses() {
+  const results = document.getElementById('houseResults'), chips = document.getElementById('houseChips');
+  if (results) results.innerHTML = String(houseCards(state));
+  if (chips) chips.innerHTML = String(houseChips(state));
+}
+
 // Pesquisas: só se volta a desenhar a lista, para o teclado não fechar no telemóvel.
 document.addEventListener('input', e => {
   if (e.target.id === 'quoteSearch') { state.quoteFilter.q = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
-  if (e.target.id === 'houseSearch') { state.houseQuery = e.target.value; document.getElementById('houseResults').innerHTML = String(houseCards(state)); }
+  if (e.target.id === 'houseSearch') { state.houseFilter.q = e.target.value; redrawHouses(); }
   if (e.target.id === 'supplierSearch') { state.supplierQuery = e.target.value; document.getElementById('supplierResults').innerHTML = String(supplierCards(state)); }
 });
 
@@ -301,6 +321,7 @@ document.addEventListener('focusout', e => {
 
 document.addEventListener('change', e => {
   if (e.target.id === 'quoteHouse') { state.quoteFilter.house = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
+  if (e.target.id === 'houseZone') { state.houseFilter.zone = e.target.value; redrawHouses(); }
 });
 
 window.addEventListener('hashchange', () => { if (modalOpen()) closeModal(); show(); });

@@ -5,6 +5,7 @@ import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
 import { ROLES, COLORS, isAdmin, mustAdmin, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
+import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
 import { registerQuotes, quotesWithFiles } from './api-quotes.js';
 import { registerReport } from './api-report.js';
@@ -119,7 +120,21 @@ api.post('/api/users/:id/invite', async ({ db, user, params, url }) => {
 
 /* ---------- casas ---------- */
 
-const houseInput = b => ({ name: required(b.name, 'o nome da casa', 80), address: str(b.address, 200), notes: str(b.notes, 1000) });
+const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Zona da casa: se já existir escrita de outra forma ("vilamoura"), fica igual à que existe ("Vilamoura").
+async function zoneInput(db, v) {
+  const zone = str(v, 60)?.replace(/\s+/g, ' ');
+  if (!zone) return null;
+  const known = await db.all('SELECT DISTINCT zone FROM houses WHERE zone IS NOT NULL');
+  return known.find(r => fold(r.zone.trim()) === fold(zone))?.zone.trim() ?? zone;
+}
+
+// Sem o campo "zone" (versões antigas da aplicação ainda abertas), a zona que a casa já tem não se perde.
+const houseInput = async (db, b, current = null) => ({
+  name: required(b.name, 'o nome da casa', 80), address: str(b.address, 200), notes: str(b.notes, 1000),
+  zone: 'zone' in b ? await zoneInput(db, b.zone) : current?.zone ?? null,
+});
 
 async function uniqueHouse(fn) {
   try { return await fn(); } catch (e) {
@@ -134,13 +149,15 @@ async function houseOr404(db, hid) {
   return h;
 }
 
-// Lista com o número de tarefas por fazer (as que a pessoa pode ver) e de orçamentos de cada casa.
+// Lista com o número de tarefas por fazer (as que a pessoa pode ver: as suas e as que são para todos)
+// e de orçamentos de cada casa (todos e em curso).
 api.get('/api/houses', async ({ db, user }) => {
-  const own = isAdmin(user) ? '' : ' AND t.assignee_id = ?';
+  const own = isAdmin(user) ? '' : ' AND (t.assignee_id = ? OR t.assignee_id IS NULL)';
   const rows = await db.all(`SELECT h.*,
       (SELECT COUNT(*) FROM tasks t WHERE t.house_id = h.id AND t.status = 'aberta'${own}) AS open_tasks,
-      (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id) AS quotes
-    FROM houses h ORDER BY h.active DESC, h.name COLLATE NOCASE`, ...(isAdmin(user) ? [] : [user.id]));
+      (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id) AS quotes,
+      (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id AND q.status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes
+    FROM houses h ORDER BY h.active DESC, h.name COLLATE NOCASE`, ...(isAdmin(user) ? [] : [user.id]), ...OPEN_STAGES);
   return json({ houses: rows });
 });
 
@@ -156,7 +173,7 @@ api.get('/api/houses/:id', async ({ db, user, params }) => {
 
 // Qualquer pessoa pode acrescentar uma casa (por exemplo, ao registar um orçamento).
 api.post('/api/houses', async ({ db, req }) => {
-  const row = houseInput(await body(req));
+  const row = await houseInput(db, await body(req));
   return json({ id: await uniqueHouse(() => db.insert('houses', row)) }, 201);
 });
 
@@ -164,7 +181,8 @@ api.put('/api/houses/:id', async ({ db, req, user, params }) => {
   mustAdmin(user);
   const h = await houseOr404(db, id(params.id));
   const b = await body(req);
-  await uniqueHouse(() => db.update('houses', h.id, { ...houseInput(b), active: b.active === false ? 0 : 1 }));
+  const row = await houseInput(db, b, h);
+  await uniqueHouse(() => db.update('houses', h.id, { ...row, active: b.active === false ? 0 : 1 }));
   return json({ ok: true });
 });
 

@@ -2,6 +2,7 @@
 import { html, icon, plural, eur, fmtDate, norm, highlight } from './core.js';
 import { STAGES, FLOW, OPEN_STAGES, whatsappNumber } from './stages.js';
 import { diffDays, MONTHS } from './dates.js';
+import { sortHouses } from './houses.js';
 
 export const FILE_KINDS = { orcamento: 'Orçamento', fatura: 'Fatura', outro: 'Outro' };
 export const eur0 = n => new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n || 0);
@@ -124,7 +125,7 @@ export function quoteResults(s) {
 export function renderQuotes(s) {
   const st = stageStats(s.quotes);
   const open = OPEN_STAGES.reduce((a, k) => a + st[k].n, 0);
-  const houses = s.me.houses.filter(h => h.active || s.quotes.some(q => q.house_id === h.id));
+  const houses = sortHouses(s.me.houses.filter(h => h.active || s.quotes.some(q => q.house_id === h.id)));
   const f = s.quoteFilter;
   const summary = [plural(open, 'orçamento em curso', 'orçamentos em curso'), `${st.por_decidir.n} por decidir`, st.feito.n ? `${st.feito.n} por pagar` : null].filter(Boolean).join(' · ');
   return html`${quoteTabs('orcamentos', s)}
