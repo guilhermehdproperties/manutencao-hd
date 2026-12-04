@@ -20,7 +20,13 @@ const COUNT_OLD = `SELECT (SELECT COUNT(*) FROM vehicles) AS vehicles, (SELECT C
 const COUNT_NEW = `SELECT (SELECT COUNT(*) FROM vehicles) AS vehicles, (SELECT COUNT(*) FROM vehicle_deadlines) AS deadlines,
   (SELECT COUNT(*) FROM vehicle_history) AS history, (SELECT COUNT(*) FROM vehicle_files) AS files, (SELECT COUNT(*) FROM email_log) AS email_log`;
 
-const columnsOf = async (D, table) => (await D.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).results.map(r => r.name);
+// Colunas das tabelas da frota desta aplicação, numa só consulta (o plano gratuito permite 50 consultas por pedido).
+async function columnsHere(D) {
+  const sql = TABLES.map(([, to]) => `SELECT '${to}' AS t, name FROM pragma_table_info('${to}')`).join(' UNION ALL ');
+  const out = {};
+  for (const r of (await D.prepare(sql).all()).results) (out[r.t] ||= new Set()).add(r.name);
+  return out;
+}
 
 // Uma instrução por tabela: as linhas vão num só valor JSON (o D1 aceita no máximo 100 valores por instrução).
 function insertFromJson(db, table, cols, rows, { keepId = true, stored = false } = {}) {
@@ -75,11 +81,12 @@ export async function importFleet(db, env, origin) {
     }
 
     // 3. Dados e definições, numa só gravação (ou entra tudo, ou nada).
+    // As colunas da antiga vêm das próprias linhas; só passam as que também existem aqui.
+    const here = await columnsHere(env.DB);
     const stmts = [];
     for (const [from, to] of TABLES) {
       if (!old[from].length) continue;
-      const have = new Set(await columnsOf(env.DB, to));
-      const cols = (await columnsOf(F, from)).filter(c => have.has(c));
+      const cols = Object.keys(old[from][0]).filter(c => here[to]?.has(c));
       stmts.push(insertFromJson(db, to, cols, old[from], { stored: from === 'files' }));
     }
     counts = Object.fromEntries(TABLES.map(([from]) => [from, old[from].length]));
