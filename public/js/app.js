@@ -112,6 +112,8 @@ function drawChrome(area) {
 let showSeq = 0;
 
 async function show({ keepScroll = false, noLoad = false } = {}) {
+  // Ainda a arrancar (sem se saber quem entrou): o arranque abre depois a página do endereço atual.
+  if (!state.me) return;
   const next = parseRoute();
   if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = 'calendario'; return; }
   // A frota é só para quem tem acesso total.
