@@ -1,4 +1,4 @@
-// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia e lembretes da frota.
+// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia, lembretes da frota e avisos dos seguros.
 import { json, body, bad, withSecurity, HttpError } from './http.js';
 import { openDb } from './db.js';
 import { api } from './api.js';
@@ -8,10 +8,12 @@ import { reportSummary } from './api-report.js';
 import { id } from './validate.js';
 import { hasFull } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
+import { insuranceReminders } from './seguros/avisos.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
-// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files).
+// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files)
+// e documentos dos seguros (insurance_files).
 async function serveFile(db, env, fileId, url, table = 'files') {
   const f = await db.getRow(table, fileId);
   const data = f && await env.FILES.get(f.stored, { type: 'stream' });
@@ -92,6 +94,11 @@ async function handle(req, env, ctx) {
     if (!hasFull(user)) return new Response('Sem acesso.', { status: 403 });
     return serveFile(db, env, id(fleetFile[1]), url, 'vehicle_files');
   }
+  const insuranceFile = path.match(/^\/ficheiros\/seguros\/(\d+)$/);
+  if (insuranceFile && req.method === 'GET') {
+    if (!hasFull(user)) return new Response('Sem acesso.', { status: 403 });
+    return serveFile(db, env, id(insuranceFile[1]), url, 'insurance_files');
+  }
   const route = api.match(req.method, path);
   if (!route) return json({ error: 'Não encontrado.' }, 404);
   return route.handler({ ...base, user, params: route.params });
@@ -121,6 +128,8 @@ export default {
         ['pedidos', () => pedidoReminders(db, env)],
         // Os lembretes da frota só saem depois de os dados da antiga aplicação serem trazidos (e nunca em repetido).
         ['frota', () => fleetReminders(db, env)],
+        // Seguros AL: 15 e 3 dias antes do fim de cada apólice e, depois, uma vez por semana até a renovação ser registada.
+        ['seguros', () => insuranceReminders(db, env)],
       ];
       for (const [name, job] of jobs) {
         try {

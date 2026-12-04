@@ -280,7 +280,7 @@ export function openPersonForm(s, p, after) {
         ${field('Tipo de conta', 'access', { value: p ? (p.full_access ? 'total' : p.role) : 'equipa', full: true, options: [
           ['equipa', 'Equipa: vê e conclui as suas tarefas'],
           ['admin', 'Administração da manutenção: vê e gere a manutenção'],
-          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota']] : []),
+          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota e os seguros']] : []),
         ] })}
         ${field('Cor no calendário', 'color', { value: p?.color || '', options: [['', 'Automática'], ...colors] })}
         ${p ? html`<label class="field full" style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" name="active" value="1" ${p.active ? 'checked' : ''} style="width:18px;height:18px"> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}

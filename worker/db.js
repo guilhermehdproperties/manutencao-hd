@@ -1,5 +1,6 @@
 // Base de dados (D1): tabelas, acesso com funções curtas e definições guardadas.
 import { FLEET_SCHEMA } from './fleet/schema.js';
+import { INSURANCE_SCHEMA } from './seguros/schema.js';
 
 const TASKS_TABLE = `CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
@@ -192,7 +193,7 @@ async function migrateAfter(D) {
 // Acesso à base de dados com funções curtas; cria as tabelas na primeira utilização.
 export async function openDb(env) {
   ready ??= migrate(env.DB)
-    .then(() => env.DB.batch([...SCHEMA, ...FLEET_SCHEMA].map(s => env.DB.prepare(s))))
+    .then(() => env.DB.batch([...SCHEMA, ...FLEET_SCHEMA, ...INSURANCE_SCHEMA].map(s => env.DB.prepare(s))))
     .then(() => migrateAfter(env.DB))
     .catch(e => { ready = null; throw e; });
   await ready;

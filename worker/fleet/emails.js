@@ -15,11 +15,17 @@ export const taskName = d => (d.type === 'outro' && d.title) ? d.title : TYPES[d
 export async function sendMail(s, { to, subject, html }) {
   if (!s.make_webhook_url || !s.make_key) throw new Error('O envio de email ainda não está configurado.');
   for (const address of String(to).split(/[,;\s]+/).filter(Boolean)) {
-    const res = await fetch(s.make_webhook_url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: s.make_key, to: address, subject, html }),
-    });
+    let res;
+    try {
+      res = await fetch(s.make_webhook_url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: s.make_key, to: address, subject, html }),
+      });
+    } catch (e) {
+      console.error('[email]', e);
+      throw new Error('O serviço de email (Make) não respondeu. Tente outra vez mais tarde.');
+    }
     const answer = (await res.text()).trim();
     if (!res.ok || answer !== 'ok') throw new Error(`O Make não confirmou o envio (${res.status}${answer ? `: ${answer.slice(0, 120)}` : ''}).`);
   }

@@ -1,4 +1,4 @@
-// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/.
+// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/ e os seguros em seguros/.
 import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
@@ -11,6 +11,7 @@ import { registerQuotes, quotesWithFiles } from './api-quotes.js';
 import { registerReport } from './api-report.js';
 import { registerSuppliers } from './api-suppliers.js';
 import { registerFleet } from './fleet/api.js';
+import { registerInsurance } from './seguros/api.js';
 
 export const api = new Router();
 
@@ -205,11 +206,12 @@ api.put('/api/houses/:id', async ({ db, req, user, params }) => {
   return json({ ok: true });
 });
 
-// Casas com tarefas ou orçamentos ficam arquivadas, para não se perder o histórico.
+// Casas com tarefas, orçamentos ou apólices de seguro ficam arquivadas, para não se perder o histórico.
 api.delete('/api/houses/:id', async ({ db, user, params }) => {
   mustAdmin(user);
   const h = await houseOr404(db, id(params.id));
-  const used = await db.first('SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ?) + (SELECT COUNT(*) FROM quotes WHERE house_id = ?) AS n', h.id, h.id);
+  const used = await db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ?) + (SELECT COUNT(*) FROM quotes WHERE house_id = ?)
+    + (SELECT COUNT(*) FROM insurance_policies WHERE house_id = ?) AS n`, h.id, h.id, h.id);
   if (used.n) {
     await db.update('houses', h.id, { active: 0 });
     return json({ archived: true });
@@ -249,3 +251,4 @@ registerQuotes(api);
 registerReport(api);
 registerSuppliers(api);
 registerFleet(api);
+registerInsurance(api);

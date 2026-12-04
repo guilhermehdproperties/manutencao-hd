@@ -6,6 +6,7 @@ import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, rend
 import { emptyHouseFilter, compareText } from './houses.js';
 import { AREAS, areaOf, areaTabs, navLinks, topActions } from './areas.js';
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
+import { parseInsuranceRoute, loadInsurance, drawInsurance, insuranceTitle, insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
@@ -25,12 +26,15 @@ const PAGES = ['calendario', 'tarefas', 'orcamentos', 'fornecedores', 'casas', '
 const ADMIN_ONLY = ['pessoas', 'relatorio', 'gastos'];
 const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Casas', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
 // Páginas que ficam debaixo de outro separador da barra de navegação.
-const NAV_OF = { casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos' };
+const NAV_OF = { casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos', 'seguros-apolice': 'seguros-apolices' };
+// Áreas só para quem tem acesso total.
+const isFull = name => name.startsWith('frota') || name.startsWith('seguros');
 
 function parseRoute() {
   const h = decodeURIComponent(location.hash.slice(1));
   let m;
   if (h.startsWith('frota')) { const r = parseFleetRoute(h); if (r) return r; }
+  if (h.startsWith('seguros')) { const r = parseInsuranceRoute(h); if (r) return r; }
   if ((m = h.match(/^tarefa-(\d+)$/))) return { name: 'calendario', task: Number(m[1]) };
   if ((m = h.match(/^orcamento-(\d+)$/))) return { name: 'orcamentos', quote: Number(m[1]) };
   if ((m = h.match(/^casa-(\d+)$/))) return { name: 'casa', id: Number(m[1]) };
@@ -58,6 +62,7 @@ async function loadMe() {
 
 async function load(route) {
   if (route.name.startsWith('frota')) return loadFleet(route);
+  if (route.name.startsWith('seguros')) return loadInsurance(route);
   const who = state.isAdmin && state.person ? `&user=${state.person}` : '';
   if (route.name === 'calendario') {
     const weeks = monthWeeks(state.month);
@@ -76,7 +81,7 @@ async function load(route) {
 
 function draw() {
   const r = state.route;
-  const out = r.name.startsWith('frota') ? drawFleet(r) : {
+  const out = r.name.startsWith('frota') ? drawFleet(r) : r.name.startsWith('seguros') ? drawInsurance(r) : {
     calendario: renderCalendar, tarefas: renderTasks, orcamentos: renderQuotes, fornecedores: renderSuppliers, fornecedor: renderSupplier, gastos: renderSpending,
     casas: renderHouses, casa: renderHouse, pessoas: renderPeople, conta: s => renderAccount(s), 'boas-vindas': s => renderAccount(s, true), relatorio: renderReport,
   }[r.name](state);
@@ -87,7 +92,7 @@ function draw() {
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
   // No telemóvel, o relatório fica no separador Tarefas.
   document.querySelectorAll('.tabbar [data-nav="tarefas"]').forEach(a => { if (nav === 'relatorio') a.setAttribute('aria-current', 'page'); });
-  const title = r.name.startsWith('frota') ? fleetTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
+  const title = r.name.startsWith('frota') ? fleetTitle(r) : r.name.startsWith('seguros') ? insuranceTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
   document.body.classList.toggle('report-page', r.name === 'relatorio');
   document.title = `${title} · Gestão HD Properties`;
 }
@@ -116,8 +121,8 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
   if (!state.me) return;
   const next = parseRoute();
   if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = 'calendario'; return; }
-  // A frota é só para quem tem acesso total.
-  if (next.name.startsWith('frota') && !state.full) { location.hash = 'calendario'; return; }
+  // A frota e os seguros são só para quem tem acesso total.
+  if (isFull(next.name) && !state.full) { location.hash = 'calendario'; return; }
   // Filtros e separadores dentro da página: só se volta a desenhar, sem pedir os dados outra vez.
   if (noLoad && next.name === state.route.name && next.id === state.route.id) { draw(); return; }
   const changed = next.name !== state.route.name || next.id !== state.route.id;
@@ -309,10 +314,13 @@ const actions = {
   },
 };
 
-// Botões da frota (com o prefixo "f-").
-for (const k of Object.keys(fleetActions)) if (k in actions) throw new Error(`Ação repetida: ${k}`);
-Object.assign(actions, fleetActions);
+// Botões da frota (com o prefixo "f-") e dos seguros (com o prefixo "i-").
+for (const more of [fleetActions, insuranceActions]) {
+  for (const k of Object.keys(more)) if (k in actions) throw new Error(`Ação repetida: ${k}`);
+  Object.assign(actions, more);
+}
 initFleet(show);
+initInsurance(show);
 
 document.addEventListener('click', e => {
   const closer = e.target.closest('[data-close]');
@@ -345,7 +353,7 @@ function redrawHouses() {
 
 // Pesquisas: só se volta a desenhar a lista, para o teclado não fechar no telemóvel.
 document.addEventListener('input', e => {
-  if (fleetInput(e)) return;
+  if (fleetInput(e) || insuranceInput(e)) return;
   if (e.target.id === 'quoteSearch') { state.quoteFilter.q = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
   if (e.target.id === 'houseSearch') { state.houseFilter.q = e.target.value; redrawHouses(); }
   if (e.target.id === 'supplierSearch') { state.supplierQuery = e.target.value; document.getElementById('supplierResults').innerHTML = String(supplierCards(state)); }
@@ -375,12 +383,12 @@ document.addEventListener('focusout', e => {
 });
 
 document.addEventListener('change', e => {
-  if (fleetChange(e)) return;
+  if (fleetChange(e) || insuranceChange(e)) return;
   if (e.target.id === 'quoteHouse') { state.quoteFilter.house = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
   if (e.target.id === 'houseZone') { state.houseFilter.zone = e.target.value; redrawHouses(); }
 });
 
-document.addEventListener('submit', e => { fleetSubmit(e); });
+document.addEventListener('submit', e => { fleetSubmit(e); insuranceSubmit(e); });
 
 window.addEventListener('hashchange', () => { if (modalOpen()) closeModal(); show(); });
 
