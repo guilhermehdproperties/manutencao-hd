@@ -90,11 +90,11 @@ export function toast(msg, isError = false) {
 /* ---------- janelas ---------- */
 
 let lastFocus = null, onSubmit = null;
-export function openModal(content, { submit = null, focus = true } = {}) {
+export function openModal(content, { submit = null, focus = true, wide = false } = {}) {
   lastFocus = document.activeElement;
   onSubmit = submit;
   const root = document.getElementById('modalRoot');
-  root.innerHTML = String(html`<div class="scrim" data-close><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">${content}</div></div>`);
+  root.innerHTML = String(html`<div class="scrim" data-close><div class="modal${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="mTitle">${content}</div></div>`);
   document.body.style.overflow = 'hidden';
   const first = focus && (root.querySelector('.modal-b input:not([type=hidden]):not([readonly]), .modal-b select, .modal-b textarea') || root.querySelector('.modal button'));
   if (first && matchMedia('(min-width: 861px)').matches) first.focus(); else root.querySelector('.modal')?.focus?.();
@@ -123,11 +123,12 @@ export async function busy(btn, fn, label = 'A guardar…') {
   try { return await fn(); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = btn.dataset.label; } }
 }
 
-export function confirmDialog({ title, text, action = 'Apagar' }) {
+// Pergunta de confirmação. Por omissão é para apagar (botão vermelho); com danger: false o botão é o principal.
+export function confirmDialog({ title, text, action = 'Apagar', danger = true, ico = danger ? 'trash' : 'check' }) {
   return new Promise(resolve => {
     openModal(html`${modalHead(title)}<div class="modal-b"><p>${text}</p></div>
       <div class="modal-f"><button class="btn btn-ghost" type="button" data-close>Cancelar</button>
-      <button class="btn btn-danger" type="button" id="confirmYes">${icon('trash', 'ico sm')}${action}</button></div>`);
+      <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" id="confirmYes">${icon(ico, 'ico sm')}${action}</button></div>`);
     const root = document.getElementById('modalRoot');
     const done = v => { observer.disconnect(); resolve(v); };
     document.getElementById('confirmYes').addEventListener('click', () => { done(true); closeModal(); });

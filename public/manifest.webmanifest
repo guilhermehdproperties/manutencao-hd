@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Manutenção HD Properties",
-  "short_name": "Manutenção HD",
-  "description": "Tarefas de manutenção e orçamentos das casas da HD Properties.",
+  "name": "Gestão HD Properties",
+  "short_name": "Gestão HD",
+  "description": "Gestão da HD Properties: manutenção das casas, frota e seguros.",
   "lang": "pt-PT",
   "start_url": "/#calendario",
   "scope": "/",

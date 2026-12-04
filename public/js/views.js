@@ -231,14 +231,14 @@ export function renderPeople(s) {
   </div>
   <section class="card"><div class="people">${s.people.map(u => html`<div class="person${u.active ? '' : ' off'}">
     ${avatar(u, 'lg')}
-    <div><div class="p-name">${u.name}${u.role === 'admin' ? html`<span class="st brand">Administração</span>` : ''}${status(u)}</div>
+    <div><div class="p-name">${u.name}${u.full_access ? html`<span class="st brand">Acesso total</span>` : u.role === 'admin' ? html`<span class="st brand">Administração da manutenção</span>` : ''}${status(u)}</div>
       <div class="p-sub"><span>utilizador <code>${u.username}</code></span>
         <span>${u.devices ? plural(u.devices, 'aparelho com notificações', 'aparelhos com notificações') : 'sem notificações'}</span>
         <span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>
         ${u.last_login ? html`<span>última entrada a ${fmtDate(u.last_login.slice(0, 10))}</span>` : ''}</div></div>
-    <div class="p-act">
+    <div class="p-act">${u.editable === false ? '' : html`
       ${u.active ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="invite" data-id="${u.id}">${icon('send', 'ico sm')}${u.has_password ? 'Link para nova palavra-passe' : 'Enviar link'}</button>` : ''}
-      <button class="btn btn-ghost btn-sm" type="button" data-action="edit-person" data-id="${u.id}">${icon('pencil', 'ico sm')}Editar</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-action="edit-person" data-id="${u.id}">${icon('pencil', 'ico sm')}Editar</button>`}
     </div></div>`)}</div></section>`;
 }
 
@@ -328,7 +328,7 @@ export function renderAccount(s, welcome = false) {
   const u = s.me.user;
   return html`${welcome ? html`<div class="welcome"><h2>Olá, ${firstName(u.name)}!</h2>
     <p>A sua conta está pronta. Para receber as tarefas no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
-  <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${u.role === 'admin' ? ' · Conta de administração' : ''}</p></div>
+  <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${u.full_access ? ' · Acesso total' : u.role === 'admin' ? ' · Administração da manutenção' : ''}</p></div>
     <div class="actions"><button class="btn btn-ghost" type="button" data-action="logout">${icon('logout')}Sair</button></div></div>
   <div class="stack">
     ${installCard(s.push || {})}

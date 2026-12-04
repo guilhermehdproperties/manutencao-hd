@@ -1,16 +1,29 @@
 # Notas para o Claude
 
-Aplicação de tarefas de manutenção e orçamentos das casas da HD Properties, com a mesma identidade da aplicação da frota (`guilhermehdproperties/frota-hd`). Quem a pediu fala português de Portugal e não é técnico: explicar em termos simples e **falar antes de executar** passos com efeitos fora do repositório.
+**Gestão HD Properties**: a aplicação única da HD Properties, com áreas — **Manutenção** (tarefas e orçamentos das casas, para toda a gente) e **Frota** (veículos, prazos e lembretes por email, só com acesso total); os **Seguros AL** vêm a seguir. A frota veio da antiga aplicação da frota (`guilhermehdproperties/frota-hd`), que fica como cópia de segurança. Quem a pediu fala português de Portugal e não é técnico: explicar em termos simples e **falar antes de executar** passos com efeitos fora do repositório.
 
 ## Arquitetura
-- Cloudflare Workers (plano gratuito): `worker/` + ecrãs estáticos em `public/`. D1 `manutencao-hd` (`DB`), KV `manutencao-hd-ficheiros` (`FILES`) para os documentos dos orçamentos, cron de hora a hora (`10 * * * *`) para os avisos das 8h. IDs em `wrangler.toml`.
+- Cloudflare Workers (plano gratuito): `worker/` + ecrãs estáticos em `public/`. D1 `manutencao-hd` (`DB`), KV `manutencao-hd-ficheiros` (`FILES`) para os documentos dos orçamentos e as fotografias e documentos da frota (chaves `frota:…`), cron de hora a hora (`10 * * * *`) para os avisos das 8h e os lembretes da frota. IDs em `wrangler.toml`.
+- `FLEET_DB` (D1 `frota-hd`) e `FLEET_FILES` (KV da antiga frota) são da antiga aplicação da frota: só servem para trazer os dados de uma vez e, nos 3 dias seguintes, para juntar os emails que ela ainda tenha registado. Nunca se apaga nada lá.
 - Cada push para `main` é publicado pela integração GitHub da Cloudflare (Workers Builds).
-- Contas por pessoa (`users`, papéis `admin` e `equipa`). Não há segredos na Cloudflare: o segredo das sessões (`session_secret`) e as chaves VAPID (`vapid`) ficam na tabela `settings`, criados na primeira utilização.
+- Contas por pessoa (`users`, papéis `admin` e `equipa`, e `full_access` para o acesso total; `worker/roles.js`). Não há segredos na Cloudflare: o segredo das sessões (`session_secret`) e as chaves VAPID (`vapid`) ficam na tabela `settings`, criados na primeira utilização.
 - A palavra-passe é reforçada no browser (`public/js/kdf.js`, PBKDF2 com o nome de utilizador como sal) e o servidor só recebe essa chave; por isso o nome de utilizador não se pode mudar depois de criado.
 - Convites: link `/convite#<token>` de uso único, 7 dias; na D1 guarda-se só o SHA-256 do token. Para criar a primeira conta de administração (ou recuperar o acesso se a única pessoa da administração se esquecer da palavra-passe), inserir na D1 a pessoa e um convite com o resumo de um token novo e dar o link à pessoa. Nunca escrever tokens no repositório.
+- Emails da frota: a aplicação faz POST `{key, to, subject, html}` para o webhook do cenário do Make **"Frota HD - lembretes por email"** (equipa "My Team", cenário 8229413, webhook 3993797), que envia pela ligação SMTP `info@hdproperties.pt` e responde `ok`. O endereço e a chave estão nas definições da D1 (`make_webhook_url`, `make_key`, trazidas da antiga frota pela importação, sem passarem pelo browser) ou nos segredos `MAKE_WEBHOOK_URL`/`MAKE_KEY`. Nunca escrever a chave no repositório nem a mostrar na aplicação.
 - Notificações: Web Push com VAPID e cifra aes128gcm (`worker/push.js`, testada com o exemplo do RFC 8291). Só se aceitam endereços de subscrição dos serviços conhecidos (Google, Apple, Mozilla, Microsoft); `PUSH_ANY_ENDPOINT=1` só em `.dev.vars` para testes locais.
 
-## Regras do negócio
+## Acessos e áreas
+- Três tipos de conta: **Equipa**, **Administração da manutenção** (`role = 'admin'`) e **Acesso total** (`role = 'admin'` e `full_access = 1`; o acesso total é sempre também administração). Só o acesso total vê a área Frota (`/api/frota/*` e `/ficheiros/frota/*` passam por `mustFull`) e os Seguros.
+- Só uma conta com acesso total dá acesso total, ou altera e convida contas com acesso total (`canEdit` em `worker/api.js`); tem de existir sempre pelo menos uma conta ativa com acesso total.
+- Áreas e separadores em `public/js/areas.js` (no computador, uma faixa por cima do topo; no telemóvel, dois botões no topo). Quem só tem a manutenção não vê as áreas.
+
+## Frota
+- Tabelas `vehicles`, `vehicle_deadlines`, `vehicle_history`, `vehicle_files` e `email_log` (`worker/fleet/schema.js`), com os mesmos números da antiga aplicação. Rotas em `worker/fleet/api.js` (escritas como na antiga, `/api/x`, e servidas em `/api/frota/x`); ecrãs em `public/js/fleet/`, com ações `f-…`; os estilos da frota só valem dentro de `body[data-area="frota"]`.
+- Importação (`worker/fleet/import.js`, botão "Trazer os dados da frota" no painel, só uma vez e para uma frota vazia): primeiro marca `mudou_para` na antiga (que deixa de enviar lembretes e manda para aqui quem a abrir), depois copia os ficheiros e grava tudo numa só operação; se falhar, tira a marca e não fica nada a meio. Antes disso, a frota daqui só se consulta (o servidor recusa alterações).
+- Lembretes por email 2 dias e 1 dia antes de cada data, para info@hdproperties.pt (configurável nas Definições da frota, `frota_…` na tabela `settings`). Depois da data não se enviam emails. Só começam depois da importação (`frota_lembretes = on`) e o `email_log` garante que nenhum lembrete se repete, incluindo os que a antiga tenha enviado durante a mudança.
+- IPO, IUC e próximos prazos: `public/js/rules.js` (partilhado entre browser e servidor).
+
+## Regras do negócio (manutenção)
 - Tarefas: vermelho por fazer, verde feita (botão verde "Concluir"). `assignee_id` vazio = **Todos** (toda a equipa ativa vê e qualquer pessoa conclui ou "fica com ela"). A equipa vê as suas e as de todos; a administração vê todas e filtra por pessoa ou "Para todos".
 - Quem vê uma tarefa aberta pode mudar a data, a hora e a pessoa (`POST /api/tasks/:id/move`); título, notas, casa e apagar só a administração ou quem a criou. Todas as mudanças ficam em `task_events` e aparecem no histórico da tarefa.
 - Avisos: tarefa nova ou passada (a quem a recebe; nas de todos, à equipa), data mudada (a quem a tem), tarefas do dia às 8h de Lisboa (uma vez por tarefa, pessoa e dia), tarefa concluída (à administração e, nas de todos, ao resto da equipa), relatório pronto no dia 1 (à administração). Das mudanças, nunca se avisa quem as fez nem a administração (exceto se a tarefa for dela).
@@ -26,6 +39,6 @@ Aplicação de tarefas de manutenção e orçamentos das casas da HD Properties,
 - A base de dados atualiza-se sozinha no arranque (`worker/db.js`: `migrate` e `migrateAfter`, só acrescentam colunas ou copiam dados). Nunca apagar tabelas da D1 de produção.
 
 ## Trabalhar no código
-- `npm test` e `npm run dev` (com `.dev.vars`).
+- `npm test` (datas, acessos, casas, orçamentos, relatório, notificações e as regras e lembretes da frota) e `npm run dev` (com `.dev.vars`). Em local, `FLEET_DB` e `FLEET_FILES` são cópias locais: para testar a importação, preenchê-las com dados inventados (`npx wrangler d1 execute frota-hd --local …`, `npx wrangler kv key put --binding FLEET_FILES … --local`).
 - Textos da interface em português de Portugal, no tom já usado, e **sem género gramatical para as pessoas** (não se sabe como cada uma prefere ser tratada): "Olá, Ana!", "Conta de administração", "recebe um aviso", em vez de "Bem-vindo", "o administrador" ou "é avisado".
 - Todo o HTML do browser passa pelo `html` de `public/js/core.js` (escapa os valores automaticamente).

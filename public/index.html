@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Manutenção HD Properties</title>
+<title>Gestão HD Properties</title>
 <meta name="theme-color" content="#ffffff">
-<meta name="apple-mobile-web-app-title" content="Manutenção">
+<meta name="apple-mobile-web-app-title" content="Gestão HD">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -18,29 +18,31 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="wrap">
-    <a class="brand" href="#calendario" aria-label="Manutenção HD Properties, ir para o calendário">
+  <div class="areabar"><div class="wrap"><nav class="area-tabs" aria-label="Áreas" data-areas></nav></div></div>
+  <div class="wrap bar">
+    <a class="brand" href="#calendario" id="brand" aria-label="Gestão HD Properties, ir para o início">
       <img src="/logo.webp" alt="HD Properties">
-      <span class="app"><small>Gestão de</small>Manutenção</span>
+      <span class="app"><small>Gestão HD Properties</small><span id="areaName">Manutenção</span></span>
     </a>
-    <nav class="nav" aria-label="Principal">
+    <nav class="area-tabs compact" aria-label="Áreas" data-areas></nav>
+    <nav class="nav" id="nav" aria-label="Principal">
       <a class="navlink" href="#calendario" data-nav="calendario"><svg class="ico sm"><use href="#i-calendar"/></svg>Calendário</a>
       <a class="navlink" href="#tarefas" data-nav="tarefas"><svg class="ico sm"><use href="#i-list"/></svg>Tarefas</a>
       <a class="navlink" href="#orcamentos" data-nav="orcamentos"><svg class="ico sm"><use href="#i-file"/></svg>Orçamentos</a>
       <a class="navlink" href="#casas" data-nav="casas"><svg class="ico sm"><use href="#i-home"/></svg>Casas</a>
-      <a class="navlink" href="#relatorio" data-nav="relatorio" data-admin hidden><svg class="ico sm"><use href="#i-chart"/></svg>Relatório</a>
-      <a class="navlink" href="#pessoas" data-nav="pessoas" data-admin hidden><svg class="ico sm"><use href="#i-users"/></svg>Pessoas</a>
+      <a class="navlink" href="#relatorio" data-nav="relatorio" hidden><svg class="ico sm"><use href="#i-chart"/></svg>Relatório</a>
+      <a class="navlink" href="#pessoas" data-nav="pessoas" hidden><svg class="ico sm"><use href="#i-users"/></svg>Pessoas</a>
       <a class="navlink" href="#conta" data-nav="conta"><svg class="ico sm"><use href="#i-user"/></svg>Conta</a>
     </nav>
-    <div class="top-actions">
-      <button class="btn btn-primary" data-action="new-task" aria-label="Nova tarefa"><svg class="ico"><use href="#i-plus"/></svg><span>Nova tarefa</span></button>
+    <div class="top-actions" id="topActions">
+      <button class="btn btn-primary" type="button" data-action="new-task" aria-label="Nova tarefa"><svg class="ico"><use href="#i-plus"/></svg><span>Nova tarefa</span></button>
     </div>
   </div>
 </header>
 
 <main class="wrap" id="view" aria-live="polite"><p class="loading">A carregar…</p></main>
 
-<nav class="tabbar" aria-label="Principal">
+<nav class="tabbar" id="tabbar" aria-label="Principal">
   <a href="#calendario" data-nav="calendario"><svg class="ico"><use href="#i-calendar"/></svg>Calendário</a>
   <a href="#tarefas" data-nav="tarefas"><svg class="ico"><use href="#i-list"/></svg>Tarefas</a>
   <a href="#orcamentos" data-nav="orcamentos"><svg class="ico"><use href="#i-file"/></svg>Orçamentos</a>
@@ -98,6 +100,25 @@
   <symbol id="i-kanban" viewBox="0 0 24 24"><path d="M5 3v14"/><path d="M12 3v8"/><path d="M19 3v18"/></symbol>
   <symbol id="i-columns" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+  <!-- frota -->
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-cal-clock" viewBox="0 0 24 24"><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h5"/><path d="M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M3 22h12"/><path d="M4 9h10"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+  <symbol id="i-tyre" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="M12 2v6"/><path d="M12 16v6"/><path d="M2 12h6"/><path d="M16 12h6"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
 </svg>
 <script type="module" src="/js/app.js"></script>
 </body>

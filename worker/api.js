@@ -1,15 +1,16 @@
-// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js.
+// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/.
 import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
-import { ROLES, COLORS, isAdmin, mustAdmin, publicUser } from './roles.js';
+import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, accessOf, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
 import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
 import { registerQuotes, quotesWithFiles } from './api-quotes.js';
 import { registerReport } from './api-report.js';
 import { registerSuppliers } from './api-suppliers.js';
+import { registerFleet } from './fleet/api.js';
 
 export const api = new Router();
 
@@ -56,9 +57,21 @@ api.get('/api/users', async ({ db, user }) => {
     FROM users u ORDER BY u.active DESC, u.name COLLATE NOCASE`);
   return json({ users: rows.map(u => ({
     ...publicUser(u), has_password: Boolean(u.pass), last_login: u.last_login, devices: u.devices, open_tasks: u.open_tasks,
-    invite_pending: Boolean(u.invite_expires && u.invite_expires > now),
+    invite_pending: Boolean(u.invite_expires && u.invite_expires > now), editable: canEdit(user, u),
   })) });
 });
+
+// Só quem tem acesso total altera (ou envia links de palavra-passe a) contas com acesso total.
+const canEdit = (actor, u) => hasFull(actor) || !hasFull(u);
+const FULL_ONLY = 'Só uma conta com acesso total pode alterar esta conta.';
+
+// Tipo de conta pedido: "access" (equipa, admin, total) ou, nos ecrãs antigos, "role" (mantém o acesso total que houver).
+function accessInput(actor, b, current = null) {
+  const access = 'access' in b ? oneOf(b.access, ACCESS, current ? accessOf(current) : 'equipa', 'tipo de conta')
+    : oneOf(b.role, ROLES, current?.role ?? 'equipa', 'tipo de conta') === 'admin' ? (current && hasFull(current) ? 'total' : 'admin') : 'equipa';
+  if (access === 'total' && !(current && hasFull(current))) mustFull(actor, 'Só uma conta com acesso total pode dar acesso total.');
+  return { role: access === 'equipa' ? 'equipa' : 'admin', full_access: access === 'total' ? 1 : 0 };
+}
 
 // Nome de utilizador a partir do primeiro nome: "José Silva" passa a "jose".
 const usernameFrom = name => name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]/g, '') || 'pessoa';
@@ -67,7 +80,7 @@ api.post('/api/users', async ({ db, req, user, url }) => {
   mustAdmin(user);
   const b = await body(req);
   const name = required(b.name, 'o nome', 80);
-  const role = oneOf(b.role, ROLES, 'equipa', 'tipo de conta');
+  const { role, full_access } = accessInput(user, b);
   let username = str(b.username, 30)?.toLowerCase();
   if (username) {
     if (!/^[a-z0-9._-]{2,30}$/.test(username)) throw bad('O nome de utilizador só pode ter letras sem acentos, números, pontos e hífens.');
@@ -79,23 +92,28 @@ api.post('/api/users', async ({ db, req, user, url }) => {
   }
   const used = new Set((await db.all('SELECT color FROM users WHERE active = 1')).map(r => r.color));
   const color = oneOf(b.color, COLORS, COLORS.find(c => !used.has(c)) || COLORS[0], 'cor');
-  const uid = await db.insert('users', { name, username, role, color });
+  const uid = await db.insert('users', { name, username, role, full_access, color });
   return json({ id: uid, username, invite_url: inviteUrl(url, await createInvite(db, uid, user.id)) }, 201);
 });
 
 api.put('/api/users/:id', async ({ db, req, user, params }) => {
   mustAdmin(user);
   const u = await userOr404(db, id(params.id));
+  if (!canEdit(user, u)) mustFull(user, FULL_ONLY);
   const b = await body(req);
   const row = {
     name: required(b.name, 'o nome', 80),
-    role: oneOf(b.role, ROLES, u.role, 'tipo de conta'),
+    ...accessInput(user, b, u),
     color: oneOf(b.color, COLORS, u.color, 'cor'),
     active: b.active === false ? 0 : 1,
   };
   if (u.role === 'admin' && (row.role !== 'admin' || !row.active)) {
     const others = await db.first(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?`, u.id);
     if (!others.n) throw bad('Tem de existir pelo menos uma conta de administração ativa.');
+  }
+  if (hasFull(u) && (!row.full_access || !row.active)) {
+    const others = await db.first(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND full_access = 1 AND active = 1 AND id != ?`, u.id);
+    if (!others.n) throw bad('Tem de existir pelo menos uma conta ativa com acesso total.');
   }
   const stmts = [db.updateStmt('users', u.id, row)];
   // Desativar termina as sessões, apaga os convites e deixa de enviar notificações para essa pessoa.
@@ -114,6 +132,7 @@ api.put('/api/users/:id', async ({ db, req, user, params }) => {
 api.post('/api/users/:id/invite', async ({ db, user, params, url }) => {
   mustAdmin(user);
   const u = await userOr404(db, id(params.id));
+  if (!canEdit(user, u)) mustFull(user, FULL_ONLY);
   if (!u.active) throw bad('Esta conta está desativada. Ative-a primeiro.');
   return json({ username: u.username, invite_url: inviteUrl(url, await createInvite(db, u.id, user.id)) });
 });
@@ -229,3 +248,4 @@ registerTasks(api);
 registerQuotes(api);
 registerReport(api);
 registerSuppliers(api);
+registerFleet(api);

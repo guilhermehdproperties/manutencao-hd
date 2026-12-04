@@ -1,4 +1,4 @@
-// Ponto de entrada na Cloudflare: pedidos da aplicação e avisos das tarefas do dia.
+// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia e lembretes da frota.
 import { json, body, bad, withSecurity, HttpError } from './http.js';
 import { openDb } from './db.js';
 import { api } from './api.js';
@@ -6,11 +6,14 @@ import { currentUser, sessionCookie, clearCookie, sessionSecret, keyMatches, has
 import { morningReminders, monthlyReportNotice, pedidoReminders } from './notify.js';
 import { reportSummary } from './api-report.js';
 import { id } from './validate.js';
+import { hasFull } from './roles.js';
+import { runReminders as fleetReminders } from './fleet/emails.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
-async function serveFile(db, env, fileId, url) {
-  const f = await db.getRow('files', fileId);
+// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files).
+async function serveFile(db, env, fileId, url, table = 'files') {
+  const f = await db.getRow(table, fileId);
   const data = f && await env.FILES.get(f.stored, { type: 'stream' });
   if (!data) return new Response('Ficheiro não encontrado.', { status: 404 });
   const inline = INLINE.test(f.mime) && !url.searchParams.has('download');
@@ -84,6 +87,11 @@ async function handle(req, env, ctx) {
   }
   const file = path.match(/^\/ficheiros\/(\d+)$/);
   if (file && req.method === 'GET') return serveFile(db, env, id(file[1]), url);
+  const fleetFile = path.match(/^\/ficheiros\/frota\/(\d+)$/);
+  if (fleetFile && req.method === 'GET') {
+    if (!hasFull(user)) return new Response('Sem acesso.', { status: 403 });
+    return serveFile(db, env, id(fleetFile[1]), url, 'vehicle_files');
+  }
   const route = api.match(req.method, path);
   if (!route) return json({ error: 'Não encontrado.' }, 404);
   return route.handler({ ...base, user, params: route.params });
@@ -111,11 +119,13 @@ export default {
         ['avisos', () => morningReminders(db, env)],
         ['relatório', () => monthlyReportNotice(db, env, month => reportSummary(db, month))],
         ['pedidos', () => pedidoReminders(db, env)],
+        // Os lembretes da frota só saem depois de os dados da antiga aplicação serem trazidos (e nunca em repetido).
+        ['frota', () => fleetReminders(db, env)],
       ];
       for (const [name, job] of jobs) {
         try {
           const r = await job();
-          if (r.sent) console.log(`[${name}]`, JSON.stringify(r));
+          if (r.sent || r.failed) console.log(`[${name}]`, JSON.stringify(r));
         } catch (e) { console.error(`[${name}]`, e); }
       }
     })());

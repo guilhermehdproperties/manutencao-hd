@@ -277,7 +277,11 @@ export function openPersonForm(s, p, after) {
       <div class="form-grid">
         ${field('Nome', 'name', { value: p?.name, full: true, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Jorge Silva' })}
         ${p ? '' : field('Nome de utilizador (opcional)', 'username', { full: true, attrs: 'maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"', hint: 'Se ficar vazio, usa o primeiro nome (por exemplo, "jorge"). Não se pode mudar depois.' })}
-        ${field('Tipo de conta', 'role', { value: p?.role || 'equipa', options: [['equipa', 'Equipa: vê e conclui as suas tarefas'], ['admin', 'Administração: vê e gere tudo']] })}
+        ${field('Tipo de conta', 'access', { value: p ? (p.full_access ? 'total' : p.role) : 'equipa', full: true, options: [
+          ['equipa', 'Equipa: vê e conclui as suas tarefas'],
+          ['admin', 'Administração da manutenção: vê e gere a manutenção'],
+          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota']] : []),
+        ] })}
         ${field('Cor no calendário', 'color', { value: p?.color || '', options: [['', 'Automática'], ...colors] })}
         ${p ? html`<label class="field full" style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" name="active" value="1" ${p.active ? 'checked' : ''} style="width:18px;height:18px"> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}
       </div>
@@ -293,10 +297,10 @@ export function openPersonForm(s, p, after) {
       if (!d.name) throw new Error('Escreva o nome.');
       await busy(btn, async () => {
         if (p) {
-          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, role: d.role, color: d.color || p.color, active: d.active === '1' } });
+          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, access: d.access, color: d.color || p.color, active: d.active === '1' } });
           closeModal(); toast('Pessoa guardada.'); after({});
         } else {
-          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, role: d.role, color: d.color || undefined } });
+          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, access: d.access, color: d.color || undefined } });
           after({});
           openInviteModal({ name: d.name, username: r.username, invite_url: r.invite_url });
         }
@@ -308,7 +312,7 @@ export function openPersonForm(s, p, after) {
 
 export function openInviteModal({ name, username, invite_url, reset = false }) {
   const first = firstName(name);
-  const msg = `Olá ${first}! Aqui tens o acesso à aplicação de manutenção da HD Properties. Abre este link no telemóvel e escolhe a tua palavra-passe: ${invite_url}\nO teu nome de utilizador é ${username}.`;
+  const msg = `Olá ${first}! Aqui tens o acesso à aplicação de gestão da HD Properties. Abre este link no telemóvel e escolhe a tua palavra-passe: ${invite_url}\nO teu nome de utilizador é ${username}.`;
   const m = openModal(html`${modalHead(reset ? `Link para ${first} escolher uma palavra-passe nova` : `Conta criada para ${first}`)}
     <div class="modal-b">
       <p>Envie este link a ${first}. Ao abri-lo no telemóvel, ${first} escolhe a palavra-passe e fica logo com a sessão iniciada.${reset ? ' A palavra-passe antiga deixa de funcionar quando o link for usado.' : ''}</p>
@@ -324,7 +328,7 @@ export function openInviteModal({ name, username, invite_url, reset = false }) {
     try { await navigator.clipboard.writeText(invite_url); toast('Link copiado.'); }
     catch { const i = m.querySelector('#inviteUrl'); i.select(); document.execCommand?.('copy'); toast('Link copiado.'); }
   });
-  m.querySelector('#shareInvite')?.addEventListener('click', () => navigator.share({ title: 'Manutenção HD Properties', text: msg }).catch(() => {}));
+  m.querySelector('#shareInvite')?.addEventListener('click', () => navigator.share({ title: 'Gestão HD Properties', text: msg }).catch(() => {}));
 }
 
 /* ---------- palavra-passe ---------- */

@@ -16,7 +16,18 @@ database_id = "14f937af-0728-4dc1-b534-b4930e853525"
 binding = "FILES"
 id = "7582028133504cf9839fa2e45244143c"
 
-# Avisos das tarefas do dia: a verificação corre de hora a hora e só envia a partir das 8h (Lisboa).
+# Antiga aplicação da frota (frota-hd): só para trazer os dados para aqui (worker/fleet/import.js).
+# Lá só se escreve a marca "mudou_para"; os dados ficam como cópia de segurança.
+[[d1_databases]]
+binding = "FLEET_DB"
+database_name = "frota-hd"
+database_id = "70e32d10-6726-4989-97dc-27d5a23648f7"
+
+[[kv_namespaces]]
+binding = "FLEET_FILES"
+id = "d5b114c632f9414da63ce9042600d9d5"
+
+# Avisos das tarefas do dia e lembretes da frota: a verificação corre de hora a hora e só envia a partir das 8h (Lisboa).
 [triggers]
 crons = ["10 * * * *"]
 

@@ -1,4 +1,5 @@
 // Base de dados (D1): tabelas, acesso com funções curtas e definições guardadas.
+import { FLEET_SCHEMA } from './fleet/schema.js';
 
 const TASKS_TABLE = `CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
@@ -158,9 +159,10 @@ async function migrate(D) {
 
 const columnsOf = async (D, table) => (await D.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
 
-// Colunas acrescentadas depois da primeira versão (zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas).
+// Colunas acrescentadas depois da primeira versão (acesso total, zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas).
 // Só se acrescenta; nada é apagado. Os estados antigos dos orçamentos passam para as fases novas.
 const ADDED = {
+  users: { full_access: 'INTEGER NOT NULL DEFAULT 0' },
   houses: { zone: 'TEXT' },
   quotes: { supplier_id: 'INTEGER REFERENCES suppliers(id)', group_id: 'INTEGER', final_amount: 'REAL', paid_at: 'TEXT', stage_at: 'TEXT' },
   files: { kind: "TEXT NOT NULL DEFAULT 'orcamento'" },
@@ -190,7 +192,7 @@ async function migrateAfter(D) {
 // Acesso à base de dados com funções curtas; cria as tabelas na primeira utilização.
 export async function openDb(env) {
   ready ??= migrate(env.DB)
-    .then(() => env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))))
+    .then(() => env.DB.batch([...SCHEMA, ...FLEET_SCHEMA].map(s => env.DB.prepare(s))))
     .then(() => migrateAfter(env.DB))
     .catch(e => { ready = null; throw e; });
   await ready;
