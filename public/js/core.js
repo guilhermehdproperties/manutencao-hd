@@ -30,7 +30,7 @@ export async function api(path, { method = 'GET', body, raw: rawBody } = {}) {
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   let r;
   try { r = await fetch('/api' + path, opts); } catch { throw new Error('Sem ligação ao servidor. Verifique a internet e tente outra vez.'); }
-  if (r.status === 401 && path !== '/me/password') { location.href = '/login'; throw new Error('A sessão terminou.'); }
+  if (r.status === 401 && path !== '/me/password') { location.href = '/login' + location.hash; throw new Error('A sessão terminou.'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'Ocorreu um erro. Tente outra vez.');
   return data;
