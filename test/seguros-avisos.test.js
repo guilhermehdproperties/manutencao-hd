@@ -94,7 +94,7 @@ test('às 8h sai um só email com as apólices que precisam de atenção e uma n
   const msg = JSON.parse(await decryptPayload(pushes[0].body, keys, auth));
   assert.equal(msg.title, 'Seguros: 2 apólices precisam de atenção');
   assert.equal(msg.body, 'Casa da Serra, Casa do Mar'); // a mais urgente primeiro
-  assert.equal(msg.url, '/#seguros');
+  assert.equal(msg.url, '/#alojamentos/seguros');
 });
 
 test('na hora seguinte não se repete nada', async () => {

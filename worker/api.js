@@ -1,4 +1,5 @@
-// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/ e os seguros em seguros/.
+// API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/,
+// os seguros em seguros/ e as verificações dos alojamentos em alojamentos/.
 import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
@@ -12,6 +13,8 @@ import { registerReport } from './api-report.js';
 import { registerSuppliers } from './api-suppliers.js';
 import { registerFleet } from './fleet/api.js';
 import { registerInsurance } from './seguros/api.js';
+import { registerLodging } from './alojamentos/api.js';
+import { TEAM_ITEMS } from '../public/js/alojamentos/regras.js';
 
 export const api = new Router();
 
@@ -184,11 +187,13 @@ api.get('/api/houses', async ({ db, user }) => {
 api.get('/api/houses/:id', async ({ db, user, params }) => {
   const h = await houseOr404(db, id(params.id));
   const { sql, args } = visibleTasksSql(user, ['t.house_id = ?'], [h.id]);
-  const [tasks, quotes] = await Promise.all([
+  // Verificações do que está na casa (extintor, manta, sinais…), que toda a gente vê e marca.
+  const [tasks, quotes, checks] = await Promise.all([
     db.all(`${sql} ORDER BY t.status = 'feita', t.due_date DESC LIMIT 500`, ...args),
     quotesWithFiles(db, 'WHERE q.house_id = ?', [h.id]),
+    db.all(`SELECT house_id, item, status, note, updated_by, updated_at FROM house_checks WHERE house_id = ? AND item IN (${TEAM_ITEMS.map(() => '?').join(', ')})`, h.id, ...TEAM_ITEMS),
   ]);
-  return json({ today: todayLisbon(), house: h, tasks, quotes });
+  return json({ today: todayLisbon(), house: h, tasks, quotes, checks });
 });
 
 // Qualquer pessoa pode acrescentar uma casa (por exemplo, ao registar um orçamento).
@@ -206,12 +211,12 @@ api.put('/api/houses/:id', async ({ db, req, user, params }) => {
   return json({ ok: true });
 });
 
-// Casas com tarefas, orçamentos ou apólices de seguro ficam arquivadas, para não se perder o histórico.
+// Casas com tarefas, orçamentos, apólices de seguro ou verificações ficam arquivadas, para não se perder o histórico.
 api.delete('/api/houses/:id', async ({ db, user, params }) => {
   mustAdmin(user);
   const h = await houseOr404(db, id(params.id));
   const used = await db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ?) + (SELECT COUNT(*) FROM quotes WHERE house_id = ?)
-    + (SELECT COUNT(*) FROM insurance_policies WHERE house_id = ?) AS n`, h.id, h.id, h.id);
+    + (SELECT COUNT(*) FROM insurance_policies WHERE house_id = ?) + (SELECT COUNT(*) FROM house_checks WHERE house_id = ?) AS n`, h.id, h.id, h.id, h.id);
   if (used.n) {
     await db.update('houses', h.id, { active: 0 });
     return json({ archived: true });
@@ -252,3 +257,4 @@ registerReport(api);
 registerSuppliers(api);
 registerFleet(api);
 registerInsurance(api);
+registerLodging(api);

@@ -22,6 +22,9 @@ export const STATES = {
 // Nome curto do seguro: "Multirriscos com RC" ou o que foi escrito em "Outro seguro".
 export const policyName = p => p.type === 'outro' ? (p.type_other || TYPES.outro) : TYPES.multirriscos;
 
+// A seguradora pode ficar por indicar (por exemplo, nas apólices vindas do Excel de conformidade).
+export const insurerName = p => String(p.insurer ?? '').trim() || 'Seguradora por indicar';
+
 const same = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
 const sameKind = (p, q) => p.type === q.type && (p.type !== 'outro' || same(p.type_other, q.type_other));
 

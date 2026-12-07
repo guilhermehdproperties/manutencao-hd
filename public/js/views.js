@@ -4,6 +4,8 @@ import { monthWeeks, monthOf, monthTitle, longDate, dayLabel, diffDays, addDays,
 import { quoteCard, byStageOrder } from './views-quotes.js';
 import { OPEN_STAGES } from './stages.js';
 import { filterHouses, filterActive, zonesOf, cleanZone, NO_ZONE } from './houses.js';
+import { checkRows } from './alojamentos/marcar.js';
+import { TEAM_ITEMS } from './alojamentos/regras.js';
 
 export const COLOR_NAMES = { azul: 'Azul', laranja: 'Laranja', roxo: 'Roxo', turquesa: 'Turquesa', rosa: 'Rosa', castanho: 'Castanho', amarelo: 'Amarelo', cinzento: 'Cinzento' };
 
@@ -186,7 +188,10 @@ export function renderHouses(s) {
   const sub = active.length ? [plural(active.length, 'casa', 'casas'), zones.length ? plural(zones.length, 'zona', 'zonas') : null].filter(Boolean).join(' · ') : '';
   return html`<div class="page-head">
     <div><span class="pill">Casas</span><h1>Casas</h1><p class="sub">${sub}</p></div>
-    <div class="actions"><button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button></div>
+    <div class="actions">
+      ${s.full ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
+      <button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button>
+    </div>
   </div>
   ${s.houses.length ? html`<div class="toolbar">
     <label class="search">${icon('search')}<input id="houseSearch" type="search" value="${f.q}" placeholder="Pesquisar por nome, morada ou zona" aria-label="Pesquisar casas" autocomplete="off"></label>
@@ -216,7 +221,20 @@ export function renderHouse(s) {
       ${quotes.length ? html`<div class="q-cards in-card one">${byStageOrder(quotes).map(q => quoteCard(q, s, { house: false }))}</div>` : html`<div class="empty"><p>Sem orçamentos desta casa.</p></div>`}</section>
     <section class="card"><div class="card-h"><h2>Tarefas</h2><span class="meta">${open.length} por fazer</span></div>
       ${tasks.length ? html`<div class="tasks">${[...open.sort((a, b) => a.due_date.localeCompare(b.due_date)), ...tasks.filter(isDone)].map(t => taskRow(t, s, { showDate: true, showHouse: false }))}</div>` : html`<div class="empty"><p>Sem tarefas desta casa.</p></div>`}</section>
-  </div>`;
+  </div>
+  ${h.active ? houseChecksCard(s, h) : ''}`;
+}
+
+// O que tem de estar na casa (extintor, manta, sinais…): toda a gente vê e marca. Quem tem acesso total abre a ficha do alojamento.
+function houseChecksCard(s, h) {
+  const checks = new Map((s.house.checks || []).map(c => [c.item, c]));
+  const done = TEAM_ITEMS.filter(k => checks.get(k)?.status).length;
+  return html`<section class="card v-house" style="margin-top:16px">
+    <div class="card-h"><h2>Verificações</h2>${s.full
+      ? html`<a class="link" href="#alojamentos/casa-${h.id}">Ficha do alojamento${icon('arrow-right', 'ico sm')}</a>`
+      : html`<span class="meta">${done} de ${TEAM_ITEMS.length} verificados</span>`}</div>
+    ${checkRows(h, checks, TEAM_ITEMS)}
+  </section>`;
 }
 
 /* ---------- pessoas (administração) ---------- */

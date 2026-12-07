@@ -33,7 +33,7 @@ function policyInput(b) {
   return {
     type,
     type_other: type === 'outro' ? required(b.type_other, 'que seguro é', 80) : null,
-    insurer: required(b.insurer, 'a seguradora', 80),
+    insurer: str(b.insurer, 80) || '', // pode ficar por indicar (por exemplo, nas apólices vindas do Excel)
     policy_number: str(b.policy_number, 60),
     broker_name: str(b.broker_name, 80),
     broker_phone: str(b.broker_phone, 40),
@@ -69,18 +69,7 @@ export function registerInsurance(api) {
   const full = fn => ctx => { mustFull(ctx.user); return fn(ctx); };
   const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
 
-  // Tudo o que as páginas dos seguros precisam: casas, apólices (com o número de documentos) e renovações.
-  get('/api/seguros', async ({ db, env, ctx, url }) => {
-    const [houses, policies, renewals, s] = await Promise.all([
-      db.all('SELECT id, name, zone, active FROM houses'),
-      db.all('SELECT p.*, (SELECT COUNT(*) FROM insurance_files f WHERE f.policy_id = p.id) AS files FROM insurance_policies p'),
-      db.all('SELECT id, policy_id, start_date, end_date, premium, payer FROM insurance_renewals'),
-      insuranceSettings(db, env),
-    ]);
-    // Endereço da aplicação, para o botão dos emails.
-    if (s.app_url !== url.origin) ctx.waitUntil(setSetting(db, 'app_url', url.origin));
-    return json({ today: todayLisbon(), houses, policies, renewals, settings: publicInsuranceSettings(s) });
-  });
+  // As casas, as apólices e as renovações para as páginas vêm de /api/alojamentos (worker/alojamentos/api.js).
 
   // Definições (antes de /api/seguros/:id, que também apanharia este endereço).
   get('/api/seguros/definicoes', async ({ db, env }) =>

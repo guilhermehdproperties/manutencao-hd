@@ -1,48 +1,43 @@
-// Seguros AL (só com acesso total): páginas #seguros, #seguros/apolices, #seguros/apolice-3, #seguros/custos
-// e #seguros/definicoes, os dados de cada uma e as ações dos botões (todas com o prefixo "i-").
+// Seguros (na área Alojamentos, só com acesso total): páginas #alojamentos/seguros, #alojamentos/apolices,
+// #alojamentos/apolice-3, #alojamentos/custos e #alojamentos/definicoes, os dados de cada uma e as ações dos botões
+// (todas com o prefixo "i-"). As casas, as apólices e as verificações vêm dos dados dos alojamentos (store.js).
 import { api, toast, confirmDialog, eur } from '../core.js';
 import { model, renderPanel, houseRows, houseCount, emptyPanelFilter, renderPolicies, policyList, renderPolicy, costsData, renderCosts, costsCsv, renderSettings, periodText } from './views.js';
 import { openPolicyForm, openRenewForm, uploadDocs } from './forms.js';
+import { store, loadStore } from '../alojamentos/store.js';
 
 export const INSURANCE_TITLES = {
-  seguros: 'Seguros das casas', 'seguros-apolices': 'Apólices', 'seguros-custos': 'Custos dos seguros', 'seguros-definicoes': 'Definições dos seguros',
+  'alojamentos-seguros': 'Seguros das casas', 'alojamentos-apolices': 'Apólices', 'alojamentos-custos': 'Custos dos seguros', 'alojamentos-definicoes': 'Avisos dos seguros',
 };
+export const INSURANCE_ROUTES = Object.keys(INSURANCE_TITLES).concat('alojamentos-apolice');
 
-export function parseInsuranceRoute(h) {
-  if (h === 'seguros') return { name: 'seguros' };
-  const p = h.match(/^seguros\/apolice-(\d+)$/);
-  if (p) return { name: 'seguros-apolice', id: Number(p[1]) };
-  const m = h.match(/^seguros\/(apolices|custos|definicoes)$/);
-  return m ? { name: `seguros-${m[1]}` } : null;
-}
-
-const ins = { data: null, model: null, policy: null, settings: null };
+const ins = { model: null, policy: null, settings: null };
 const panelFilter = emptyPanelFilter();
 const listFilter = { q: '', status: 'ativas' };
 let costYear = null;
 let show = async () => {};
 
-export const insuranceTitle = r => (r.name === 'seguros-apolice' && ins.policy?.house ? `Seguro · ${ins.policy.house.name}` : INSURANCE_TITLES[r.name] || 'Seguros');
+export const insuranceTitle = r => (r.name === 'alojamentos-apolice' && ins.policy?.house ? `Seguro · ${ins.policy.house.name}` : INSURANCE_TITLES[r.name] || 'Seguros');
 
-async function loadData() {
-  ins.data = await api('/seguros');
-  ins.model = model(ins.data);
-}
+// Painel: mostrar só as casas com um estado do seguro (vindo do painel dos alojamentos).
+export function showCover(state) { panelFilter.cover = state || ''; panelFilter.q = ''; panelFilter.zone = ''; }
 
 export async function loadInsurance(r) {
-  const jobs = [loadData()];
-  if (r.name === 'seguros-apolice') jobs.push(api(`/seguros/${r.id}`).then(d => { ins.policy = d; }));
-  if (r.name === 'seguros-definicoes') jobs.push(api('/seguros/definicoes').then(d => { ins.settings = d; }));
+  const jobs = [loadStore()];
+  if (r.name === 'alojamentos-apolice') jobs.push(api(`/seguros/${r.id}`).then(d => { ins.policy = d; }));
+  if (r.name === 'alojamentos-definicoes') jobs.push(api('/seguros/definicoes').then(d => { ins.settings = d; }));
   await Promise.all(jobs);
 }
 
+// O modelo calcula-se ao desenhar: depois de marcar uma casa "em falta", a página volta a desenhar-se sem pedir os dados.
 export function drawInsurance(r) {
+  ins.model = model(store.data);
   return {
-    seguros: () => renderPanel(ins.data, ins.model, panelFilter),
-    'seguros-apolices': () => renderPolicies(ins.model, listFilter),
-    'seguros-apolice': () => renderPolicy(ins.policy, ins.model),
-    'seguros-custos': () => renderCosts(costsData(ins.data, ins.model, costYear)),
-    'seguros-definicoes': () => renderSettings(ins.settings),
+    'alojamentos-seguros': () => renderPanel(store.data, ins.model, panelFilter),
+    'alojamentos-apolices': () => renderPolicies(ins.model, listFilter),
+    'alojamentos-apolice': () => renderPolicy(ins.policy, ins.model),
+    'alojamentos-custos': () => renderCosts(costsData(store.data, ins.model, costYear)),
+    'alojamentos-definicoes': () => renderSettings(ins.settings),
   }[r.name]();
 }
 
@@ -55,12 +50,12 @@ const redraw = () => show({ keepScroll: true, noLoad: true });
 
 // O botão "Nova apólice" do topo também aparece na página Conta (dentro da área), antes de os dados estarem carregados.
 async function ready() {
-  if (!ins.data) await loadData();
-  return ins.data;
+  if (!store.data) await loadStore();
+  return store.data;
 }
 
-const policyById = pid => ins.data?.policies.find(p => p.id === pid) || (ins.policy?.policy.id === pid ? ins.policy.policy : null);
-const houseName = hid => ins.data?.houses.find(h => h.id === hid)?.name || '';
+const policyById = pid => store.data?.policies.find(p => p.id === pid) || (ins.policy?.policy.id === pid ? ins.policy.policy : null);
+const houseName = hid => store.data?.houses.find(h => h.id === hid)?.name || '';
 const current = () => ins.policy.policy;
 
 async function setStatus(status) {
@@ -82,7 +77,10 @@ export const insuranceActions = {
     try { const d = await ready(); openPolicyForm({ houses: d.houses, house: el.dataset.house ? Number(el.dataset.house) : null }, after); }
     catch (err) { toast(err.message, true); }
   },
-  'i-edit': () => openPolicyForm({ houses: ins.data.houses, policy: current() }, after),
+  'i-edit': async () => {
+    try { const d = await ready(); openPolicyForm({ houses: d.houses, policy: current() }, after); }
+    catch (err) { toast(err.message, true); }
+  },
   'i-renew': el => {
     const p = policyById(Number(el.dataset.id));
     if (p) openRenewForm(p, houseName(p.house_id), after);
@@ -105,7 +103,7 @@ export const insuranceActions = {
     try {
       await api(`/seguros/${p.id}`, { method: 'DELETE' });
       toast('Apólice apagada.');
-      location.hash = 'seguros/apolices';
+      location.hash = 'alojamentos/apolices';
     } catch (err) { toast(err.message, true); }
   },
   'i-delete-doc': async el => {
@@ -128,7 +126,7 @@ export const insuranceActions = {
   'i-status': el => { listFilter.status = el.dataset.key; redraw(); },
   'i-year': el => { costYear = Number(el.dataset.key); redraw(); },
   'i-csv': () => {
-    const c = costsData(ins.data, ins.model, costYear);
+    const c = costsData(store.data, ins.model, costYear);
     const href = URL.createObjectURL(new Blob([costsCsv(c)], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href, download: `seguros-custos-${c.sel}.csv` });
     document.body.append(a); a.click(); a.remove();

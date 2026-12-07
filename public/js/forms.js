@@ -58,14 +58,14 @@ function movedToast(s, before, assignee) {
   return `Tarefa passada a ${firstName(nameOf(s, assignee))}.`;
 }
 
-export function openTaskForm(s, { task = null, date = null, house = null, quote = null } = {}, after) {
+export function openTaskForm(s, { task = null, date = null, house = null, quote = null, title = '' } = {}, after) {
   const initial = task ? assigneeValue(task) : s.isAdmin ? (s.person ?? '') : s.me.user.id;
   const sub = task ? '' : quote ? `Ligada ao orçamento de ${quote.supplier_name}: ${quote.description}` : 'Aparece no calendário de quem a vai fazer, que recebe um aviso no telemóvel.';
   const m = openModal(html`${modalHead(task ? 'Editar tarefa' : 'Nova tarefa', sub)}
     <form class="modal-b" id="taskForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
-        ${field('O que é preciso fazer', 'title', { value: task?.title ?? (quote ? `${quote.description} (${quote.supplier_name})`.slice(0, 160) : ''), full: true, attrs: 'required maxlength="160" autocomplete="off"', placeholder: 'Ex.: Trocar a lâmpada da cozinha' })}
+        ${field('O que é preciso fazer', 'title', { value: task?.title ?? (quote ? `${quote.description} (${quote.supplier_name})`.slice(0, 160) : title), full: true, attrs: 'required maxlength="160" autocomplete="off"', placeholder: 'Ex.: Trocar a lâmpada da cozinha' })}
         ${assigneeField(s, initial, task?.assignee_id)}
         ${houseField(s.me.houses, task?.house_id ?? house, { optional: true })}
         ${field('Data', 'due_date', { type: 'date', value: task?.due_date || date || s.me.today, attrs: 'required' })}

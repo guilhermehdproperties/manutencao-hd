@@ -40,7 +40,7 @@ export function noticeEmail(list, appUrl) {
     ? `Seguro: ${one.p.house_name} · ${short(one)} (${fmtDate(one.p.end_date)})`
     : `Seguros AL: ${list.length} apólices precisam de atenção`;
   const title = one ? noticeText(one.p, one.left, one.p.house_name) : `Há ${list.length} apólices de seguro que precisam de atenção.`;
-  const link = base ? `${base}/#seguros${one ? `/apolice-${one.p.id}` : ''}` : '';
+  const link = base ? `${base}/#alojamentos/${one ? `apolice-${one.p.id}` : 'seguros'}` : '';
   const td = 'padding:10px 0;border-top:1px solid #e4e8ec;vertical-align:top;font-size:14px;line-height:1.45;';
   const rows = list.map(n => `<tr>
     <td style="${td}font-weight:600;width:34%;padding-right:12px;">${esc(n.p.house_name)}</td>
@@ -62,7 +62,7 @@ export function noticeEmail(list, appUrl) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
   ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${one ? 'Abrir a apólice' : 'Abrir os seguros'}</a></p>` : ''}
 </td></tr>
-<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 15 e 3 dias antes do fim de cada apólice e, depois do fim, uma vez por semana até a renovação ser registada. O destinatário altera-se em Seguros → Definições.</td></tr>
+<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 15 e 3 dias antes do fim de cada apólice e, depois do fim, uma vez por semana até a renovação ser registada. O destinatário altera-se em Alojamentos → Seguros → Definições.</td></tr>
 </table>
 </td></tr></table></body></html>`;
   return { subject, html };
@@ -72,10 +72,10 @@ export function noticeEmail(list, appUrl) {
 export function noticePush(list) {
   if (list.length === 1) {
     const n = list[0];
-    return { title: `Seguro: ${n.p.house_name}`, body: sentence(n), url: `/#seguros/apolice-${n.p.id}`, tag: `seguro-${n.p.id}` };
+    return { title: `Seguro: ${n.p.house_name}`, body: sentence(n), url: `/#alojamentos/apolice-${n.p.id}`, tag: `seguro-${n.p.id}` };
   }
   const names = [...new Set(list.map(n => n.p.house_name))];
-  return { title: `Seguros: ${list.length} apólices precisam de atenção`, body: names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : ''), url: '/#seguros', tag: 'seguros' };
+  return { title: `Seguros: ${list.length} apólices precisam de atenção`, body: names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : ''), url: '/#alojamentos/seguros', tag: 'seguros' };
 }
 
 /* ---------- verificação de hora a hora ---------- */

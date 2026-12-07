@@ -1,13 +1,16 @@
-// Seguros AL: páginas do painel, das apólices, de cada apólice, dos custos e das definições.
+// Seguros (na área Alojamentos): páginas do seguro de cada casa, das apólices, de cada apólice, dos custos e das definições.
 import { html, icon, eur, plural, fmtDate, norm, highlight } from '../core.js';
 import { diffDays } from '../dates.js';
 import { sortHouses, zonesOf, cleanZone, compareText, NO_ZONE } from '../houses.js';
 import { telHref, waHref } from '../views-quotes.js';
 import * as R from './regras.js';
+import { insuranceOf, INSURANCE, ITEM } from '../alojamentos/regras.js';
+import { marks } from '../alojamentos/marcar.js';
 
 /* ---------- dados calculados ---------- */
 
 // Estado de cada apólice e seguro obrigatório de cada casa em uso (as arquivadas não contam).
+// Sem apólice, a casa fica "por verificar" ou "em falta" (se já teve uma ou se alguém a marcou em falta).
 export function model(d) {
   const today = d.today;
   const houses = new Map(d.houses.map(h => [h.id, h]));
@@ -21,19 +24,24 @@ export function model(d) {
     left: diffDays(p.end_date, today),
   }));
   const byHouse = Map.groupBy(d.policies, p => p.house_id);
-  const covers = sortHouses(d.houses.filter(h => h.active)).map(h => ({ h, ...R.houseCover(h.id, byHouse.get(h.id) || [], today) }));
+  const mark = new Map((d.checks || []).filter(c => c.item === 'seguro').map(c => [c.house_id, c]));
+  const covers = sortHouses(d.houses.filter(h => h.active))
+    .map(h => ({ h, mark: mark.get(h.id) || null, ...insuranceOf(h.id, byHouse.get(h.id) || [], mark.get(h.id), today) }));
   return { today, houses, policies, covers };
 }
 
 /* ---------- peças comuns ---------- */
 
-// Seguro de cada casa: cor, nome no painel e etiqueta em cada linha.
-export const COVER = {
-  sem: { cls: 'open', kpi: 'Sem seguro válido', label: 'Sem seguro válido', sub: 'sem multirriscos em vigor' },
-  por_registar: { cls: 'warn', kpi: 'Renovação por registar', label: 'Renovação por registar', sub: 'passou a data de renovação' },
-  a_renovar: { cls: 'warn', kpi: 'Acabam em breve', label: 'Acaba em breve', sub: 'nos próximos 15 dias' },
-  ok: { cls: 'done', kpi: 'Seguro em dia', label: 'Seguro em dia', sub: 'multirriscos em vigor' },
+// Seguro de cada casa: cor, nome no painel e etiqueta em cada linha (os estados vêm de alojamentos/regras.js).
+const COVER_TEXT = {
+  falta: { kpi: 'Em falta', sub: 'sem seguro em vigor' },
+  expirado: { kpi: 'Expirados', sub: 'acabaram e não se renovam sozinhos' },
+  por_registar: { kpi: 'Renovação por registar', sub: 'passou a data de renovação' },
+  a_acabar: { kpi: 'Acabam em breve', sub: 'nos próximos 15 dias' },
+  valido: { kpi: 'Válidos', sub: 'multirriscos em vigor' },
+  por_verificar: { kpi: 'Por verificar', sub: 'sem apólice registada' },
 };
+export const COVER = Object.fromEntries(Object.entries(COVER_TEXT).map(([k, t]) => [k, { ...t, cls: INSURANCE[k].cls, label: INSURANCE[k].label }]));
 const COVER_ORDER = Object.keys(COVER);
 
 const STATE_CLS = { em_vigor: 'done', a_renovar: 'warn', por_registar: 'warn', expirada: 'open', futura: 'brand', substituida: 'mute', terminada: 'mute' };
@@ -54,13 +62,13 @@ export function dueText(p) {
   }
 }
 
-const policyLine = p => [R.policyName(p), p.insurer, p.policy_number ? `nº ${p.policy_number}` : null].filter(Boolean).join(' · ');
+const policyLine = p => [R.policyName(p), R.insurerName(p), p.policy_number ? `nº ${p.policy_number}` : null].filter(Boolean).join(' · ');
 const zoneOf = h => cleanZone(h?.zone);
 
 // Linha de uma apólice (painel e lista das apólices).
 function policyRow(p, { renew = false, query = '' } = {}) {
   return html`<div class="ins-row">
-    <a class="ir-main" href="#seguros/apolice-${p.id}">
+    <a class="ir-main" href="#alojamentos/apolice-${p.id}">
       <span class="ir-t">${highlight(p.house_name, query)}</span>
       <span class="ir-s">${highlight(policyLine(p), query)}${p.broker_name ? html` · ${highlight(p.broker_name, query)}` : ''}</span>
     </a>
@@ -80,27 +88,31 @@ function filteredCovers(m, f) {
   const q = norm(f.q).trim();
   const zone = f.zone && f.zone !== NO_ZONE ? norm(cleanZone(f.zone)) : null;
   return m.covers
-    .filter(c => (!f.cover || c.status === f.cover)
+    .filter(c => (!f.cover || c.state === f.cover)
       && (!f.zone || (f.zone === NO_ZONE ? !zoneOf(c.h) : norm(zoneOf(c.h)) === zone))
-      && (!q || norm(`${c.h.name} ${c.h.zone || ''} ${c.policy?.insurer || ''} ${c.policy?.policy_number || ''}`).includes(q)))
-    .sort((a, b) => COVER_ORDER.indexOf(a.status) - COVER_ORDER.indexOf(b.status) || compareText(a.h.name, b.h.name));
+      && (!q || norm(`${c.h.name} ${c.h.zone || ''} ${c.h.al_number || ''} ${c.policy?.insurer || ''} ${c.policy?.policy_number || ''}`).includes(q)))
+    .sort((a, b) => COVER_ORDER.indexOf(a.state) - COVER_ORDER.indexOf(b.state) || compareText(a.h.name, b.h.name));
 }
 
 function coverDetail(c) {
   const p = c.policy;
-  if (!p) return 'sem apólice multirriscos registada';
+  if (!p) return c.had ? 'a apólice multirriscos foi terminada' : c.state === 'falta' ? 'sem seguro' : 'sem apólice multirriscos registada';
   const end = fmtDate(p.end_date);
-  const when = c.status === 'ok' ? `até ${end}`
-    : c.status === 'a_renovar' ? `${p.auto_renew ? 'renova-se' : 'acaba'} ${inDays(c.left)} (${end})`
-    : c.status === 'por_registar' ? `renovação de ${end} por registar`
-    : c.left < 0 ? `acabou a ${end}` : `começa a ${fmtDate(p.start_date)}`;
-  return `${p.insurer} · ${when}`;
+  const when = c.state === 'valido' ? `até ${end}`
+    : c.state === 'a_acabar' ? `${p.auto_renew ? 'renova-se' : 'acaba'} ${inDays(c.left)} (${end})`
+    : c.state === 'por_registar' ? `renovação de ${end} por registar`
+    : c.state === 'expirado' ? `acabou a ${end}` : `começa a ${fmtDate(p.start_date)}`;
+  return `${R.insurerName(p)} · ${when} · ${R.PAYERS[p.payer] || p.payer}`;
 }
 
+// Sem apólice: registar uma ou, se a casa nunca teve, marcá-la "em falta" (com uma nota, se for preciso).
 function coverAction(c) {
   const p = c.policy;
-  if (!p) return html`<button class="btn btn-primary btn-sm" type="button" data-action="i-new" data-house="${c.h.id}">${icon('plus', 'ico sm')}Registar apólice</button>`;
-  if (c.status === 'ok' || (c.status === 'sem' && c.left >= 0)) return '';
+  if (!p) {
+    return html`<button class="btn btn-primary btn-sm" type="button" data-action="i-new" data-house="${c.h.id}">${icon('plus', 'ico sm')}Registar apólice</button>
+      ${c.had ? '' : marks(ITEM.seguro, c.h, c.mark)}`;
+  }
+  if (c.state === 'valido' || c.state === 'falta') return '';
   return html`<button class="btn btn-ghost btn-sm" type="button" data-action="i-renew" data-id="${p.id}">${icon('repeat', 'ico sm')}Registar renovação</button>`;
 }
 
@@ -108,11 +120,12 @@ export function houseRows(m, f) {
   const list = filteredCovers(m, f);
   if (!list.length) return html`<p class="empty">Nenhuma casa com estes filtros.</p>`;
   return html`<div class="ins-list">${list.map(c => {
+    const note = !c.policy && c.note ? html`<span class="v-note">${icon('message', 'ico xs')}<span>${highlight(c.note, f.q)}</span></span>` : '';
     const main = html`<span class="ir-t">${highlight(c.h.name, f.q)}</span>
-      <span class="ir-s">${zoneOf(c.h) ? html`${highlight(zoneOf(c.h), f.q)} · ` : ''}${coverDetail(c)}</span>`;
+      <span class="ir-s">${zoneOf(c.h) ? html`${highlight(zoneOf(c.h), f.q)} · ` : ''}${coverDetail(c)}</span>${note}`;
     return html`<div class="ins-row">
-      ${c.policy ? html`<a class="ir-main" href="#seguros/apolice-${c.policy.id}">${main}</a>` : html`<div class="ir-main">${main}</div>`}
-      <div class="ir-side"><span class="st ${COVER[c.status].cls}">${COVER[c.status].label}</span>${coverAction(c)}</div>
+      <a class="ir-main" href="${c.policy ? `#alojamentos/apolice-${c.policy.id}` : `#alojamentos/casa-${c.h.id}`}">${main}</a>
+      <div class="ir-side"><span class="st ${COVER[c.state].cls}">${COVER[c.state].label}</span>${coverAction(c)}</div>
     </div>`;
   })}</div>`;
 }
@@ -125,16 +138,20 @@ export function houseCount(m, f) {
 
 export function renderPanel(d, m, f) {
   const count = Object.fromEntries(COVER_ORDER.map(k => [k, 0]));
-  for (const c of m.covers) count[c.status]++;
+  for (const c of m.covers) count[c.state]++;
   // As casas arquivadas (que a HD deixou de gerir) não entram: as apólices delas não dão avisos.
   const attention = m.policies.filter(p => p.house_active && ['a_renovar', 'por_registar', 'expirada'].includes(p.state)).sort((a, b) => a.left - b.left);
   const zones = zonesOf(m.covers.map(c => c.h));
   const noZone = m.covers.filter(c => !zoneOf(c.h)).length;
   if (f.zone && f.zone !== NO_ZONE && !zones.some(z => z.zone === f.zone)) f.zone = '';
   return html`<div class="page-head">
-    <div><span class="pill">Seguros AL</span><h1>Seguros das casas</h1>
+    <div><span class="pill">Alojamentos</span><h1>Seguros das casas</h1>
       <p class="sub">O seguro multirriscos com responsabilidade civil é obrigatório no alojamento local.</p></div>
-    <div class="actions"><a class="btn btn-ghost" href="#seguros/definicoes">${icon('settings')}Definições dos avisos</a></div>
+    <div class="actions">
+      <a class="btn btn-ghost" href="#alojamentos/apolices">${icon('shield')}Apólices</a>
+      <a class="btn btn-ghost" href="#alojamentos/custos">${icon('euro')}Custos</a>
+      <a class="btn btn-ghost" href="#alojamentos/definicoes">${icon('settings')}Avisos</a>
+    </div>
   </div>
   ${d.settings.email_configured ? '' : html`<div class="notice warn">${icon('alert', 'ico sm')}<span>O envio de email ainda não está configurado: por agora, os avisos de renovação só aparecem no telemóvel.</span></div>`}
   ${d.policies.length ? '' : html`<div class="notice info">${icon('shield', 'ico sm')}<div><b>Ainda não há apólices registadas</b>
@@ -149,7 +166,7 @@ export function renderPanel(d, m, f) {
   </section>` : ''}
   <div class="section-title"><h2>Casas</h2><span class="meta" id="insHouseCount">${houseCount(m, f)}</span></div>
   <div class="toolbar">
-    <label class="search">${icon('search')}<input id="insHouseSearch" type="search" value="${f.q}" placeholder="Pesquisar por casa, zona ou seguradora" aria-label="Pesquisar casas" autocomplete="off"></label>
+    <label class="search">${icon('search')}<input id="insHouseSearch" type="search" value="${f.q}" placeholder="Pesquisar por casa, zona, seguradora ou nota" aria-label="Pesquisar casas" autocomplete="off"></label>
     ${zones.length ? html`<select class="inline" id="insZone" aria-label="Zona"><option value="">Todas as zonas</option>
       ${zones.map(z => html`<option value="${z.zone}"${f.zone === z.zone ? ' selected' : ''}>${z.zone} (${z.n})</option>`)}
       ${noZone ? html`<option value="${NO_ZONE}"${f.zone === NO_ZONE ? ' selected' : ''}>Sem zona (${noZone})</option>` : ''}</select>` : ''}
@@ -165,7 +182,7 @@ export function policyList(m, f) {
   const q = norm(f.q).trim();
   const list = m.policies
     .filter(p => (f.status === 'todas' || (f.status === 'ativas') === (p.status === 'ativa'))
-      && (!q || norm(`${p.house_name} ${p.zone || ''} ${R.policyName(p)} ${p.insurer} ${p.policy_number || ''} ${p.broker_name || ''}`).includes(q)))
+      && (!q || norm(`${p.house_name} ${p.zone || ''} ${R.policyName(p)} ${p.insurer || ''} ${p.policy_number || ''} ${p.broker_name || ''}`).includes(q)))
     .sort((a, b) => compareText(a.house_name, b.house_name) || (a.type === b.type ? 0 : a.type === R.MANDATORY ? -1 : 1) || b.end_date.localeCompare(a.end_date));
   if (!list.length) return html`<p class="empty">Nenhuma apólice com estes filtros.</p>`;
   return html`<div class="ins-list">${list.map(p => policyRow(p, { query: f.q }))}</div>`;
@@ -175,13 +192,13 @@ export function renderPolicies(m, f) {
   const active = m.policies.filter(p => p.status === 'ativa').length;
   const ended = m.policies.length - active;
   if (!m.policies.length) {
-    return html`<div class="page-head"><div><span class="pill">Seguros AL</span><h1>Apólices</h1></div></div>
+    return html`<div class="page-head"><div><span class="pill">Seguros</span><h1>Apólices</h1></div></div>
     <div class="empty-big">${icon('shield')}<h2>Ainda não há apólices</h2>
       <p>Registe a apólice multirriscos de cada casa para receber os avisos de renovação e ver os custos por ano.</p>
       <button class="btn btn-primary" type="button" data-action="i-new">${icon('plus')}Nova apólice</button></div>`;
   }
   return html`<div class="page-head">
-    <div><span class="pill">Seguros AL</span><h1>Apólices</h1>
+    <div><span class="pill">Seguros</span><h1>Apólices</h1>
       <p class="sub">${plural(active, 'apólice ativa', 'apólices ativas')}${ended ? ` · ${plural(ended, 'terminada', 'terminadas')}` : ''}</p></div>
   </div>
   <div class="toolbar">
@@ -213,9 +230,9 @@ function factsCard(p, house) {
     <div class="card-h"><h2>Apólice</h2>${stateChip(p)}</div>
     <div class="card-b">
       <dl class="kv">
-        <dt>Casa</dt><dd><a class="link" href="#casa-${p.house_id}">${house?.name || p.house_name}</a>${zoneOf(house) ? html`<span class="kv-sub">${zoneOf(house)}</span>` : ''}</dd>
+        <dt>Casa</dt><dd><a class="link" href="#alojamentos/casa-${p.house_id}">${house?.name || p.house_name}</a>${zoneOf(house) ? html`<span class="kv-sub">${zoneOf(house)}</span>` : ''}</dd>
         <dt>Seguro</dt><dd>${R.policyName(p)}${p.type === R.MANDATORY ? html`<span class="kv-sub">Obrigatório no alojamento local</span>` : ''}</dd>
-        <dt>Seguradora</dt><dd>${p.insurer}</dd>
+        <dt>Seguradora</dt><dd>${R.insurerName(p)}</dd>
         <dt>Nº da apólice</dt><dd>${p.policy_number || '—'}</dd>
         <dt>Período atual</dt><dd class="num">${periodText(p)}${URGENT.includes(p.state) ? html`<span class="kv-sub">${dueText(p)}</span>` : ''}</dd>
         <dt>Renovação</dt><dd>${p.auto_renew ? 'Automática' : 'Não se renova sozinha'}</dd>
@@ -278,10 +295,10 @@ function logCard(log) {
 export function renderPolicy(pd, m) {
   const p = m.policies.find(x => x.id === pd.policy.id) || { ...pd.policy, house_name: pd.house?.name || '', state: 'em_vigor', left: diffDays(pd.policy.end_date, pd.today) };
   const active = p.status === 'ativa';
-  return html`<a class="back" href="#seguros/apolices">${icon('arrow-left', 'ico sm')}Todas as apólices</a>
+  return html`<a class="back" href="#alojamentos/apolices">${icon('arrow-left', 'ico sm')}Todas as apólices</a>
   <div class="page-head" style="margin-top:12px">
     <div><span class="pill">${R.policyName(p)}</span><h1>${pd.house?.name || p.house_name}</h1>
-      <p class="sub">${p.insurer}${p.policy_number ? ` · apólice nº ${p.policy_number}` : ''} · ${dueText(p)}</p></div>
+      <p class="sub">${R.insurerName(p)}${p.policy_number ? ` · apólice nº ${p.policy_number}` : ''} · ${dueText(p)}</p></div>
     <div class="actions">
       ${active ? html`<button class="btn btn-primary" type="button" data-action="i-renew" data-id="${p.id}">${icon('repeat')}Registar renovação</button>` : ''}
       <button class="btn btn-ghost" type="button" data-action="i-edit">${icon('pencil')}Editar</button>
@@ -337,7 +354,7 @@ const share = (part, total) => (total ? `${Math.round((part / total) * 100)}% do
 export function renderCosts(c) {
   const { years, options, sel, sum, houses } = c;
   return html`<div class="page-head">
-    <div><span class="pill">Seguros AL</span><h1>Custos dos seguros</h1>
+    <div><span class="pill">Seguros</span><h1>Custos dos seguros</h1>
       <p class="sub">O prémio anual de cada período conta no ano em que o período começa.</p></div>
     ${houses.length ? html`<div class="actions"><button class="btn btn-ghost" type="button" data-action="i-csv">${icon('download')}Descarregar ${sel} (Excel)</button></div>` : ''}
   </div>
@@ -377,7 +394,7 @@ export function costsCsv(c) {
 export function renderSettings(sd) {
   const s = sd.settings;
   return html`<div class="page-head">
-    <div><span class="pill">Seguros AL</span><h1>Definições dos seguros</h1><p class="sub">Avisos de renovação por email e no telemóvel.</p></div>
+    <div><span class="pill">Seguros</span><h1>Definições dos seguros</h1><p class="sub">Avisos de renovação por email e no telemóvel.</p></div>
   </div>
   <div class="two">
     <section class="card">
@@ -407,7 +424,7 @@ export function renderSettings(sd) {
     <thead><tr><th scope="col">Quando</th><th scope="col">Casa</th><th scope="col">Aviso</th><th scope="col">Meio</th><th scope="col">Estado</th></tr></thead>
     <tbody>${sd.log.map(l => html`<tr>
       <th scope="row" class="num">${sentAt(l.sent_at)}</th>
-      <td>${l.house_name ? html`<a class="link" href="#seguros/apolice-${l.policy_id}">${l.house_name}</a>` : 'Apólice apagada'}</td>
+      <td>${l.house_name ? html`<a class="link" href="#alojamentos/apolice-${l.policy_id}">${l.house_name}</a>` : 'Apólice apagada'}</td>
       <td>${stepText(l.step)}</td>
       <td>${CHANNEL[l.channel] || l.channel}</td>
       <td><span class="st ${l.status === 'enviado' ? 'done' : 'open'}" title="${l.status === 'erro' ? l.detail || '' : ''}">${l.status === 'enviado' ? 'Enviado' : 'Falhou'}</span></td>

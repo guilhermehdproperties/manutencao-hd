@@ -1,4 +1,4 @@
-// Seguros AL: janelas da apólice (nova ou editar) e da renovação, e envio de documentos.
+// Seguros: janelas da apólice (nova ou editar) e da renovação, e envio de documentos.
 import { html, icon, api, toast, openModal, closeModal, modalHead, field, readForm, showFormError, busy, eur, fmtDate } from '../core.js';
 import { sortHouses } from '../houses.js';
 import { addDays } from '../dates.js';
@@ -50,7 +50,7 @@ export function openPolicyForm({ houses, policy = null, house = null }, after) {
           <input id="f-type_other" name="type_other" value="${p?.type_other || ''}" maxlength="80" autocomplete="off" placeholder="Ex.: Acidentes pessoais, Responsabilidade civil extra"></div>
 
         ${heading('Seguradora')}
-        ${field('Seguradora', 'insurer', { value: p?.insurer, attrs: 'maxlength="80" autocomplete="off"', placeholder: 'Ex.: Fidelidade' })}
+        ${field('Seguradora', 'insurer', { value: p?.insurer, attrs: 'maxlength="80" autocomplete="off"', placeholder: 'Ex.: Fidelidade', hint: 'Pode ficar por indicar.' })}
         ${field('Nº da apólice', 'policy_number', { value: p?.policy_number, attrs: 'maxlength="60" autocomplete="off"' })}
 
         ${heading('Período')}
@@ -102,7 +102,6 @@ export function openPolicyForm({ houses, policy = null, house = null }, after) {
       const d = readForm(form, MONEY);
       if (!d.house_id) throw new Error('Escolha a casa.');
       if (d.type === 'outro' && !d.type_other) throw new Error('Escreva que seguro é.');
-      if (!d.insurer) throw new Error('Escreva o nome da seguradora.');
       if (!d.start_date || !d.end_date) throw new Error('Indique o início e o fim do período.');
       if (d.end_date < d.start_date) throw new Error('O fim tem de ser depois do início.');
       const body = { ...d, house_id: Number(d.house_id), auto_renew: d.auto_renew === '1', type_other: d.type === 'outro' ? d.type_other : null };
@@ -117,7 +116,7 @@ export function openPolicyForm({ houses, policy = null, house = null }, after) {
         closeModal();
         if (failed) toast(`A apólice ficou registada, mas um documento não foi enviado: ${failed}`, true);
         else toast(p ? 'Apólice guardada.' : 'Apólice registada.');
-        after({ goto: p ? null : `seguros/apolice-${pid}` });
+        after({ goto: p ? null : `alojamentos/apolice-${pid}` });
       });
     } catch (e) { showFormError(e.message); }
   }
@@ -128,7 +127,7 @@ export function openPolicyForm({ houses, policy = null, house = null }, after) {
 
 export function openRenewForm(p, houseName, after) {
   const next = R.nextPeriod(p);
-  const m = openModal(html`${modalHead('Registar renovação', `${houseName} · ${R.policyName(p)} · ${p.insurer}`)}
+  const m = openModal(html`${modalHead('Registar renovação', `${houseName} · ${R.policyName(p)} · ${R.insurerName(p)}`)}
     <form class="modal-b" id="renewForm" novalidate>
       <div class="form-error" hidden></div>
       <p class="muted">O período atual (${fmtDate(p.start_date)} a ${fmtDate(p.end_date)}${p.premium != null ? `, ${eur(p.premium)}` : ''}) passa para o histórico e continua a contar nos custos de ${p.start_date.slice(0, 4)}.</p>
@@ -168,7 +167,7 @@ export function openRenewForm(p, houseName, after) {
         closeModal();
         if (failed) toast(`A renovação ficou registada, mas o recibo não foi enviado: ${failed}`, true);
         else toast(`Renovação registada: novo período até ${fmtDate(d.end_date)}.`);
-        after({ goto: `seguros/apolice-${p.id}` });
+        after({ goto: `alojamentos/apolice-${p.id}` });
       });
     } catch (e) { showFormError(e.message); }
   }

@@ -1,0 +1,150 @@
+// Alojamentos: verificação de cada casa, número de registo AL e notas do alojamento.
+// Quem tem acesso total vê e marca tudo (área Alojamentos); a equipa e a administração da manutenção veem e marcam
+// só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
+// public/js/alojamentos/regras.js.
+import { json, body, bad, notFound, forbidden } from '../http.js';
+import { hasFull, mustFull } from '../roles.js';
+import { str, oneOf, id } from '../validate.js';
+import { todayLisbon } from '../../public/js/dates.js';
+import { ITEM, TEAM_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
+import { OPEN_STAGES } from '../../public/js/stages.js';
+import { insuranceSettings, publicInsuranceSettings } from '../seguros/avisos.js';
+import { setSetting } from '../fleet/settings.js';
+
+const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+const MAX_HOUSES = 400;
+const NOTE_MAX = 300;
+
+// A D1 aceita no máximo 100 valores por consulta: as listas grandes vão em partes.
+const parts = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
+const marks = n => Array(n).fill('?').join(', ');
+
+async function allIn(db, sql, ids, before = []) {
+  const out = [];
+  for (const part of parts(ids, 90)) out.push(...await db.all(`${sql} (${marks(part.length)})`, ...before, ...part));
+  return out;
+}
+
+// Linhas de várias casas numa só consulta (INSERT com vários VALUES), em partes que respeitam o limite.
+function insertMany(db, head, tail, rows, perRow, rowSql = `(${marks(perRow)})`) {
+  const size = Math.floor(100 / perRow);
+  return parts(rows, size).map(part => db.stmt(`${head} VALUES ${part.map(() => rowSql).join(', ')}${tail}`, part.flat()));
+}
+
+const logRows = (db, rows) => insertMany(db, 'INSERT INTO house_check_log (house_id, item, kind, from_value, to_value, user_id, batch)', '', rows, 7);
+
+/**
+ * Marca um item em várias casas de uma vez: { item, houses: [ids], status?, note? }.
+ * status: ok, falta, corrigir, na ou vazio (por verificar); note: texto ou vazio. O que não vier fica como estava.
+ * Só se grava (e só fica no histórico) o que muda. Devolve as linhas novas, para a página se atualizar sem recarregar.
+ */
+export async function saveChecks(db, user, b) {
+  const item = ITEM[b?.item];
+  if (!item) throw bad('Escolha o que verificar.');
+  if (!canMark(hasFull(user), item.key)) throw forbidden('Só uma conta com acesso total pode marcar a documentação.');
+  const ids = [...new Set((Array.isArray(b.houses) ? b.houses : []).map(id))];
+  if (!ids.length) throw bad('Escolha pelo menos uma casa.');
+  if (ids.length > MAX_HOUSES) throw bad(`Escolha no máximo ${MAX_HOUSES} casas de cada vez.`);
+  const setStatus = 'status' in b, setNote = 'note' in b;
+  if (!setStatus && !setNote) throw bad('Pedido inválido.');
+  const status = setStatus ? oneOf(b.status, item.manual, null, 'estado') : undefined;
+  const note = setNote ? str(b.note, NOTE_MAX) : undefined;
+
+  const active = new Set((await allIn(db, 'SELECT id FROM houses WHERE active = 1 AND id IN', ids)).map(r => r.id));
+  if (ids.some(h => !active.has(h))) throw bad('Uma das casas foi arquivada ou apagada entretanto. Atualize a página.');
+  const before = new Map((await allIn(db, 'SELECT house_id, status, note FROM house_checks WHERE item = ? AND house_id IN', ids, [item.key])).map(r => [r.house_id, r]));
+
+  const at = stamp(), batch = crypto.randomUUID();
+  const keep = [], drop = [], logs = [], rows = [];
+  for (const h of ids) {
+    const old = before.get(h) || { status: null, note: null };
+    const next = { status: setStatus ? status : old.status, note: setNote ? note : old.note };
+    if (next.status === old.status && next.note === old.note) continue;
+    // Sem estado nem nota, a linha deixa de ser precisa (a casa fica por verificar).
+    if (next.status === null && next.note === null) drop.push(h); else keep.push([h, item.key, next.status, next.note, user.id, at]);
+    if (next.status !== old.status) logs.push([h, item.key, 'estado', old.status, next.status, user.id, batch]);
+    if (next.note !== old.note) logs.push([h, item.key, 'nota', old.note, next.note, user.id, batch]);
+    rows.push({ house_id: h, item: item.key, status: next.status, note: next.note, updated_by: user.id, updated_at: at });
+  }
+  if (rows.length) {
+    await db.batch([
+      ...insertMany(db, 'INSERT INTO house_checks (house_id, item, status, note, updated_by, updated_at)',
+        ' ON CONFLICT(house_id, item) DO UPDATE SET status = excluded.status, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at', keep, 6),
+      ...parts(drop, 90).map(part => db.stmt(`DELETE FROM house_checks WHERE item = ? AND house_id IN (${marks(part.length)})`, [item.key, ...part])),
+      ...logRows(db, logs),
+    ]);
+  }
+  return { changed: rows.length, rows };
+}
+
+// Últimas mudanças, uma linha por ação (marcar 20 casas de uma vez conta como uma).
+async function recentChanges(db, limit = 12) {
+  return db.all(`SELECT batch, MAX(id) AS last_id, MIN(item) AS item, MAX(item) AS item_max, MIN(kind) AS kind, MAX(kind) AS kind_max,
+      MIN(to_value) AS to_value, MAX(to_value) AS to_value_max, COUNT(DISTINCT house_id) AS houses, MIN(house_id) AS house_id,
+      MAX(created_at) AS at, MAX(user_id) AS user_id
+    FROM house_check_log GROUP BY batch ORDER BY last_id DESC LIMIT ?`, limit);
+}
+
+async function houseOr404(db, hid) {
+  const h = await db.getRow('houses', id(hid));
+  if (!h) throw notFound('Casa não encontrada.');
+  return h;
+}
+
+export function registerLodging(api) {
+  // Tudo o que as páginas dos alojamentos precisam: casas, verificações, apólices (com o número de documentos),
+  // renovações, últimas mudanças e nomes das pessoas. As páginas dos seguros usam os mesmos dados.
+  api.get('/api/alojamentos', async ({ db, env, ctx, url, user }) => {
+    mustFull(user);
+    const [houses, checks, policies, renewals, recent, users, s] = await Promise.all([
+      db.all('SELECT id, name, zone, address, active, al_number, al_notes FROM houses'),
+      db.all('SELECT house_id, item, status, note FROM house_checks'),
+      db.all('SELECT p.*, (SELECT COUNT(*) FROM insurance_files f WHERE f.policy_id = p.id) AS files FROM insurance_policies p'),
+      db.all('SELECT id, policy_id, start_date, end_date, premium, payer FROM insurance_renewals'),
+      recentChanges(db),
+      db.all('SELECT id, name, color FROM users'),
+      insuranceSettings(db, env),
+    ]);
+    // Endereço da aplicação, para o botão dos emails dos seguros.
+    if (s.app_url !== url.origin) ctx.waitUntil(setSetting(db, 'app_url', url.origin));
+    return json({ today: todayLisbon(), houses, checks, policies, renewals, recent, users, settings: publicInsuranceSettings(s) });
+  });
+
+  // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção.
+  api.get('/api/alojamentos/casas/:id', async ({ db, user, params }) => {
+    mustFull(user);
+    const h = await houseOr404(db, params.id);
+    const [log, maintenance] = await Promise.all([
+      db.all(`SELECT l.id, l.item, l.kind, l.from_value, l.to_value, l.batch, l.created_at, u.name AS user_name
+        FROM house_check_log l LEFT JOIN users u ON u.id = l.user_id WHERE l.house_id = ? ORDER BY l.id DESC LIMIT 80`, h.id),
+      db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ? AND status = 'aberta') AS open_tasks,
+        (SELECT COUNT(*) FROM quotes WHERE house_id = ? AND status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes`, h.id, h.id, ...OPEN_STAGES),
+    ]);
+    return json({ today: todayLisbon(), house: h, log, maintenance });
+  });
+
+  // Número de registo AL e notas do alojamento.
+  api.put('/api/alojamentos/casas/:id', async ({ db, req, user, params }) => {
+    mustFull(user);
+    const h = await houseOr404(db, params.id);
+    const b = await body(req);
+    const row = { al_number: cleanAlNumber(b.al_number), al_notes: str(b.al_notes, 2000) };
+    const batch = crypto.randomUUID();
+    const logs = [['al_number', 'numero'], ['al_notes', 'notas']]
+      .filter(([k]) => (h[k] ?? null) !== row[k])
+      .map(([k, kind]) => [h.id, null, kind, h[k] ?? null, row[k], user.id, batch]);
+    if (logs.length) await db.batch([db.updateStmt('houses', h.id, row), ...logRows(db, logs)]);
+    return json({ ok: true, house: { ...h, ...row } });
+  });
+
+  // Verificações para a equipa e a administração da manutenção: casas em uso e o que está na casa.
+  api.get('/api/verificacoes', async ({ db }) => {
+    const [houses, checks] = await Promise.all([
+      db.all('SELECT id, name, zone, address, active FROM houses WHERE active = 1'),
+      db.all(`SELECT house_id, item, status, note FROM house_checks WHERE item IN (${marks(TEAM_ITEMS.length)})`, ...TEAM_ITEMS),
+    ]);
+    return json({ today: todayLisbon(), houses, checks });
+  });
+
+  api.put('/api/verificacoes', async ({ db, req, user }) => json(await saveChecks(db, user, await body(req))));
+}
