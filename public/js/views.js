@@ -1,5 +1,5 @@
 // Páginas: calendário, tarefas, casas, pessoas, relatório e conta. Os orçamentos estão em views-quotes.js.
-import { html, icon, avatar, firstName, plural, fmtDate, timeOf, dateOfIso, highlight } from './core.js';
+import { html, icon, avatar, firstName, plural, fmtDate, timeOf, dateOfIso, highlight, modalHead } from './core.js';
 import { monthWeeks, monthOf, monthTitle, longDate, dayLabel, diffDays, addDays, WEEK_HEAD } from './dates.js';
 import { quoteCard, byStageOrder } from './views-quotes.js';
 import { OPEN_STAGES } from './stages.js';
@@ -298,15 +298,23 @@ export function renderReport(s) {
 
 /* ---------- conta ---------- */
 
-// Instalar no ecrã principal: o botão só existe quando o browser o permite (Chrome e Edge, no Android e no computador).
+// Instalar a aplicação. No Chrome e no Edge (computador e Android), o botão "Instalar aplicação" está sempre lá:
+// quando o browser já oferece a instalação, instala com um clique; senão, abre os passos (installGuide).
 // No iPhone, a Apple só deixa instalar pelo Safari (Partilhar → Adicionar ao ecrã principal); nos outros casos, mostram-se os passos.
+const ONE_CLICK = p => (p.desktop ? ['chrome', 'edge'] : p.android ? ['chrome', 'edge', 'opera'] : []).includes(p.browser);
+const appWhere = p => (p.system === 'Windows' ? 'no menu Iniciar ou no ambiente de trabalho' : p.system === 'Mac' ? 'no Launchpad ou na pasta Aplicações' : 'na lista das aplicações');
+const pinTip = p => (p.system === 'Windows' ? html`<p class="hint">Para a ter sempre à mão: com a aplicação aberta, clique com o botão direito no ícone dela na barra de tarefas e escolha <b>Afixar na barra de tarefas</b>.</p>`
+  : p.system === 'Mac' ? html`<p class="hint">Para a ter sempre à mão: com a aplicação aberta, clique com o botão direito no ícone dela na Dock e escolha <b>Opções</b> → <b>Manter na Dock</b>.</p>` : '');
+
 function installCard(p) {
   const copy = html`<button class="btn btn-ghost btn-sm" type="button" data-action="copy-link">${icon('copy', 'ico sm')}Copiar o endereço</button>`;
   const opened = html`<li>Abra a aplicação pelo ícone novo, <b>Gestão HD</b>.</li>`;
+  const here = p.desktop ? 'neste computador' : 'neste aparelho';
   let body;
-  if (p.standalone) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada neste aparelho</b><p>Abra-a sempre pelo ícone no ecrã principal.</p></div></div>`;
-  else if (p.installed) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada neste aparelho</b><p>Está a abri-la no browser. Use antes o ícone <b>Gestão HD</b> no ecrã principal (ou na lista das aplicações).</p></div></div>`;
-  else if (p.canInstall) body = html`<p class="big-note">Fica com um ícone no ecrã principal e abre como uma aplicação normal.</p><div><button class="btn btn-primary" type="button" data-action="install">${icon('phone')}Instalar aplicação</button></div>`;
+  if (p.standalone) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada ${here}</b><p>Abra-a sempre pelo ícone ${p.desktop ? html`<b>Gestão HD</b>` : 'no ecrã principal'}.</p></div></div>${p.desktop ? pinTip(p) : ''}`;
+  else if (p.installed) body = html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já está instalada ${here}</b><p>Está a abri-la no browser. Use antes o ícone <b>Gestão HD</b>, ${p.desktop ? appWhere(p) : 'no ecrã principal (ou na lista das aplicações)'}.</p></div></div>`;
+  else if (p.canInstall || ONE_CLICK(p)) body = html`<p class="big-note">${p.desktop ? 'Fica com um ícone no computador e abre numa janela própria, como um programa normal.' : 'Fica com um ícone no ecrã principal e abre como uma aplicação normal.'}</p>
+    <div><button class="btn btn-primary" type="button" data-action="install">${icon(p.desktop ? 'download' : 'phone')}Instalar aplicação</button></div>`;
   else if (p.browser === 'app') body = html`<p class="big-note">Esta página está aberta dentro de outra aplicação (por exemplo, o Facebook, o Instagram ou a aplicação da Google), onde não é possível instalar.</p>
     <ol class="steps"><li>Copie o endereço: ${copy}</li><li>Abra o <b>${p.ios ? 'Safari' : 'Chrome'}</b>, cole o endereço na barra de cima e entre.</li><li>Volte a esta página (Conta) e siga os passos que aparecerem.</li></ol>`;
   else if (p.ios && p.browser !== 'safari') body = html`<p class="big-note">No ${(p.here || '').startsWith('iPad') ? 'iPad' : 'iPhone'}, a aplicação instala-se pelo Safari.</p>
@@ -316,17 +324,40 @@ function installCard(p) {
     <p class="hint">Aqui não há um botão para instalar: a Apple só permite fazê-lo assim, no Safari.</p>`;
   else if (p.android && p.browser === 'samsung') body = html`<ol class="steps"><li>Toque no menu <b>≡</b> (em baixo, à direita).</li><li>Escolha <b>Adicionar página a</b> e depois <b>Ecrã principal</b>.</li>${opened}</ol>`;
   else if (p.android && p.browser === 'firefox') body = html`<ol class="steps"><li>Toque no menu <b>⋮</b>.</li><li>Escolha <b>Instalar</b> (ou <b>Adicionar ao ecrã principal</b>).</li>${opened}</ol>`;
-  else if (p.android && ['chrome', 'edge', 'opera'].includes(p.browser)) body = html`<p class="big-note">O botão para instalar aparece aqui quando o browser o permitir (às vezes, só depois de usar a aplicação durante alguns segundos). Também pode instalar já:</p>
-    <ol class="steps"><li>Toque no menu <b>${p.browser === 'chrome' ? '⋮' : '⋯'}</b> do browser.</li><li>Escolha <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b>) e confirme.</li>${opened}</ol>
-    ${p.browser === 'chrome' ? html`<p class="hint">Se abriu esta página a partir do email ou de outra aplicação e não encontra esta opção, escolha primeiro <b>Abrir no Chrome</b> no mesmo menu.</p>` : ''}`;
   else if (p.android) body = html`<p class="big-note">Este browser pode não permitir instalar. Use o Chrome:</p>
     <ol class="steps"><li>Copie o endereço: ${copy}</li><li>Abra o <b>Chrome</b>, cole o endereço e entre.</li><li>Volte a esta página (Conta) e siga os passos que aparecerem.</li></ol>`;
-  else if (['chrome', 'edge'].includes(p.browser)) body = html`<p class="big-note">Clique no ícone de instalar, à direita na barra do endereço. Se não aparecer, procure <b>Instalar</b> no menu ${p.browser === 'chrome' ? html`<b>⋮</b> (em <b>Transmitir, guardar e partilhar</b>)` : html`<b>⋯</b> (em <b>Aplicações</b>)`}.</p>`;
   else if (p.browser === 'safari') body = html`<p class="big-note">No Safari do Mac, abra o menu <b>Ficheiro</b> e escolha <b>Adicionar à Dock</b>.</p>`;
   else body = html`<p class="big-note">Este browser não instala aplicações. No computador, use o Chrome ou o Edge. No telemóvel, abra este endereço e siga os passos que aparecerem aqui.</p>`;
-  return html`<section class="card"><div class="card-h"><h2>Instalar no ecrã principal</h2></div><div class="card-b">${body}${p.here && !p.standalone ? html`<p class="hint">Este aparelho: ${p.here}</p>` : ''}</div></section>`;
+  return html`<section class="card"><div class="card-h"><h2>${p.desktop ? 'Instalar no computador' : 'Instalar no ecrã principal'}</h2></div><div class="card-b">${body}${p.here && !p.standalone ? html`<p class="hint">Este aparelho: ${p.here}</p>` : ''}</div></section>`;
 }
 
+// Janela com os passos, quando o Chrome ou o Edge ainda não oferecem a instalação com um clique (por exemplo, porque a
+// aplicação só foi usada há pouco tempo, ou porque já está instalada e o browser não o disse). Se entretanto o browser
+// a oferecer, a janela mostra logo o botão (app.js, evento "installable").
+const BROWSER_LABEL = { chrome: 'Chrome', edge: 'Edge', opera: 'Opera' };
+export function installGuide(p) {
+  const pc = p.desktop, edge = p.browser === 'edge';
+  const steps = pc && edge ? html`<li>Clique no menu <b>⋯</b> do Edge, no canto de cima, à direita.</li><li>Escolha <b>Aplicações</b>.</li>
+      <li>Escolha <b>Instalar este site como uma aplicação</b> e confirme em <b>Instalar</b>.</li>`
+    : pc ? html`<li>Clique no menu <b>⋮</b> do Chrome, no canto de cima, à direita.</li><li>Escolha <b>Transmitir, guardar e partilhar</b>.</li>
+      <li>Escolha <b>Instalar Gestão HD Properties…</b> (nalgumas versões do Chrome, <b>Instalar página como app…</b>) e confirme em <b>Instalar</b>.</li>`
+    : html`<li>Toque no menu <b>${p.browser === 'chrome' ? '⋮' : '⋯'}</b> do browser.</li><li>Escolha <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b> e depois <b>Instalar</b>).</li>
+      <li>Abra a aplicação pelo ícone novo, <b>Gestão HD</b>.</li>`;
+  const ready = p.canInstall ? html`<div class="notice ok" style="margin:0">${icon('check-circle')}<div><b>Já pode instalar com um clique</b>
+      <p style="margin-top:8px"><button class="btn btn-primary btn-sm" type="button" data-action="install">${icon(pc ? 'download' : 'phone', 'ico sm')}Instalar agora</button></p></div></div>` : '';
+  return html`${modalHead(pc ? 'Instalar no computador' : 'Instalar no telemóvel')}
+    <div class="modal-b" id="installGuide">${ready}
+      <p class="big-note">${p.canInstall ? 'Ou, se preferir, pelo menu do browser:' : `O ${BROWSER_LABEL[p.browser] || 'browser'} ainda não mostrou a instalação com um clique. Faça assim:`}</p>
+      <ol class="steps">${steps}</ol>
+      ${pc ? html`<div class="notice warn" style="margin:0">${icon('alert')}<div><b>Não escolha «Criar atalho»</b><p>Isso só cria um atalho para um separador do browser: a aplicação não fica instalada no computador.</p></div></div>` : ''}
+      <div class="notice info" style="margin:0">${icon('check-circle')}<div><b>Em vez de «Instalar», aparece uma opção para abrir a Gestão HD?</b>
+        <p>Então a aplicação já está instalada ${pc ? 'neste computador' : 'neste telemóvel'}: escolha essa opção para a abrir${pc ? html`, ou procure o ícone <b>Gestão HD</b> ${appWhere(p)}` : ''}.</p></div></div>
+      ${pc && !p.canInstall ? html`<p class="hint">Também pode aparecer um ícone para instalar à direita, na barra do endereço: clique nele e depois em <b>Instalar</b>.</p>` : ''}
+      ${!pc && p.browser === 'chrome' ? html`<p class="hint">Se abriu esta página a partir do email ou de outra aplicação e não encontra esta opção, escolha primeiro <b>Abrir no Chrome</b> no mesmo menu.</p>` : ''}
+      ${p.here ? html`<p class="hint">Este aparelho: ${p.here}</p>` : ''}
+    </div>
+    <div class="modal-f"><button class="btn btn-ghost" type="button" data-close>Fechar</button></div>`;
+}
 function pushCard(s) {
   const p = s.push || { state: 'unsupported' };
   const body = {

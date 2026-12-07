@@ -7,7 +7,7 @@
   "start_url": "/#calendario",
   "scope": "/",
   "display": "standalone",
-  "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest" }],
+  "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest", "id": "https://manutencao-hd.guilhermehdproperties.workers.dev/" }],
   "orientation": "portrait",
   "background_color": "#f6f8fa",
   "theme_color": "#ffffff",

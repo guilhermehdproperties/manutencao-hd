@@ -1,8 +1,8 @@
 // Arranque, navegação por endereço (#calendario, #tarefa-3, #orcamento-5, #fornecedor-2, #gastos-2026, #relatorio-2026-10…) e ações dos botões.
-import { api, html, icon, toast, closeModal, modalOpen, submitModal } from './core.js';
+import { api, html, icon, toast, openModal, closeModal, modalOpen, submitModal } from './core.js';
 import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
-import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport } from './views.js';
+import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport, installGuide } from './views.js';
 import { emptyHouseFilter, compareText } from './houses.js';
 import { AREAS, areaOf, areaTabs, navLinks, topActions } from './areas.js';
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
@@ -10,7 +10,7 @@ import { parseInsuranceRoute, loadInsurance, drawInsurance, insuranceTitle, insu
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
-import { registerWorker, pushState, enablePush, disablePush, syncSubscription, promptInstall } from './push.js';
+import { registerWorker, pushState, enablePush, disablePush, syncSubscription, promptInstall, canInstall } from './push.js';
 
 const view = document.getElementById('view');
 const state = {
@@ -299,7 +299,13 @@ const actions = {
     if (el.isConnected) el.disabled = false;
   },
   'dismiss-push': () => { storage.set('push-dismissed', '1'); state.push.dismissed = true; draw(); },
-  install: async () => { if (await promptInstall()) toast('Aplicação instalada no ecrã principal.'); await refreshPush(); draw(); },
+  // Com um clique quando o browser já o permite; senão, os passos para instalar pelo menu do browser.
+  install: async () => {
+    if (!canInstall()) { openModal(installGuide(state.push || {}), { focus: false }); return; }
+    if (modalOpen()) closeModal();
+    if (await promptInstall()) toast('Aplicação instalada. Abra-a pelo ícone Gestão HD.');
+    await refreshPush(); draw();
+  },
   // Para abrir a aplicação noutro browser (por exemplo, quando a página foi aberta dentro do Facebook).
   'copy-link': async () => {
     const url = `${location.origin}/`;
@@ -408,9 +414,13 @@ document.addEventListener('visibilitychange', async () => {
   show({ keepScroll: true });
 });
 
+// O browser passou a oferecer a instalação (ou a aplicação acabou de ser instalada): atualiza a página Conta e,
+// se a janela com os passos estiver aberta, mostra nela o botão para instalar com um clique.
 document.addEventListener('installable', async () => {
   if (!state.me) return;
   await refreshPush();
+  const guide = document.getElementById('installGuide')?.closest('.modal');
+  if (guide) guide.innerHTML = String(installGuide(state.push));
   if (['conta', 'boas-vindas'].includes(state.route.name)) draw();
 });
 

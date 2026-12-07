@@ -117,6 +117,7 @@ main{padding-block:28px 96px}
 .notice{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;font-size:13.5px;border:1px solid;margin-bottom:18px}
 .notice .ico{margin-top:1px}
 .notice b{display:block;font-weight:600;color:var(--ink)}
+.notice p b{display:inline}
 .notice p{color:var(--ink-2)}
 .notice .n-act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-self:center}
 .notice.info{background:var(--brand-wash);border-color:var(--brand-line);color:var(--brand-ink)}
