@@ -25,6 +25,26 @@ export const policyName = p => p.type === 'outro' ? (p.type_other || TYPES.outro
 // A seguradora pode ficar por indicar (por exemplo, nas apólices vindas do Excel de conformidade).
 export const insurerName = p => String(p.insurer ?? '').trim() || 'Seguradora por indicar';
 
+// Seguradoras: o mesmo nome escrito de outra forma («tranquilidade», «TRANQUILIDADE ») é a mesma seguradora.
+export const cleanInsurer = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+export const insurerKey = s => cleanInsurer(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+// Seguradoras das apólices, da que tem mais para a que tem menos, cada uma com a grafia mais usada e o número de apólices.
+export function insurersOf(policies) {
+  const by = new Map();
+  for (const p of policies) {
+    const name = cleanInsurer(p.insurer), k = insurerKey(name);
+    if (!k) continue;
+    const e = by.get(k) || { n: 0, spellings: new Map() };
+    e.n++;
+    e.spellings.set(name, (e.spellings.get(name) || 0) + 1);
+    by.set(k, e);
+  }
+  return [...by.values()]
+    .map(e => ({ name: [...e.spellings].sort((a, b) => b[1] - a[1])[0][0], n: e.n }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'pt'));
+}
+
 const same = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
 const sameKind = (p, q) => p.type === q.type && (p.type !== 'outro' || same(p.type_other, q.type_other));
 

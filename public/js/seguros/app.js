@@ -74,11 +74,11 @@ function redrawHouses() {
 
 export const insuranceActions = {
   'i-new': async el => {
-    try { const d = await ready(); openPolicyForm({ houses: d.houses, house: el.dataset.house ? Number(el.dataset.house) : null }, after); }
+    try { const d = await ready(); openPolicyForm({ houses: d.houses, policies: d.policies, house: el.dataset.house ? Number(el.dataset.house) : null }, after); }
     catch (err) { toast(err.message, true); }
   },
   'i-edit': async () => {
-    try { const d = await ready(); openPolicyForm({ houses: d.houses, policy: current() }, after); }
+    try { const d = await ready(); openPolicyForm({ houses: d.houses, policies: d.policies, policy: current() }, after); }
     catch (err) { toast(err.message, true); }
   },
   'i-renew': el => {

@@ -5,7 +5,7 @@ import { mustLodging } from '../roles.js';
 import { str, required, num, date, oneOf, id } from '../validate.js';
 import { emails } from '../fleet/validate.js';
 import { todayLisbon, addDays } from '../../public/js/dates.js';
-import { TYPES, PAYERS, FREQS, METHODS, FILE_KINDS } from '../../public/js/seguros/regras.js';
+import { TYPES, PAYERS, FREQS, METHODS, FILE_KINDS, insurersOf, insurerKey, cleanInsurer } from '../../public/js/seguros/regras.js';
 import { insuranceSettings, publicInsuranceSettings, recentLog, noticeEmail } from './avisos.js';
 import { sendMail } from '../fleet/emails.js';
 import { setSetting } from '../fleet/settings.js';
@@ -50,6 +50,13 @@ function policyInput(b) {
     assistance_phone: str(b.assistance_phone, 40),
     notes: str(b.notes, 2000),
   };
+}
+
+// Seguradora escrita como a que já existe nas apólices («tranquilidade» fica «Tranquilidade»), para as listas e o filtro.
+async function withInsurer(db, row) {
+  if (!row.insurer) return row;
+  const known = insurersOf(await db.all(`SELECT insurer FROM insurance_policies WHERE TRIM(insurer) <> ''`));
+  return { ...row, insurer: known.find(i => insurerKey(i.name) === insurerKey(row.insurer))?.name ?? cleanInsurer(row.insurer) };
 }
 
 async function policyOr404(db, pid) {
@@ -106,14 +113,14 @@ export function registerInsurance(api) {
   post('/api/seguros', async ({ db, req, user }) => {
     const b = await body(req);
     const house = await houseOf(db, b.house_id);
-    return json({ id: await db.insert('insurance_policies', { house_id: house.id, ...policyInput(b), created_by: user.id }) }, 201);
+    return json({ id: await db.insert('insurance_policies', { house_id: house.id, ...await withInsurer(db, policyInput(b)), created_by: user.id }) }, 201);
   });
 
   put('/api/seguros/:id', async ({ db, req, params }) => {
     const p = await policyOr404(db, params.id);
     const b = await body(req);
     const house = await houseOf(db, b.house_id ?? p.house_id);
-    await db.update('insurance_policies', p.id, { house_id: house.id, ...policyInput(b), updated_at: stamp() });
+    await db.update('insurance_policies', p.id, { house_id: house.id, ...await withInsurer(db, policyInput(b)), updated_at: stamp() });
     return json({ ok: true });
   });
 

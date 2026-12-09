@@ -2,7 +2,7 @@
 import { html, raw, icon, plural, norm, highlight, fmtDate } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { diffDays, todayLisbon } from '../dates.js';
-import { policyName, insurerName, PAYERS, STATES as POLICY_STATES, policyState, replacedIds } from '../seguros/regras.js';
+import { policyName, insurerName, PAYERS, STATES as POLICY_STATES, policyState, replacedIds, insurersOf, insurerKey, cleanInsurer } from '../seguros/regras.js';
 import {
   ITEMS, ITEM, GROUPS, STATUS, INSURANCE, HOUSE_STATES, STATE_ORDER, TEAM_ITEMS, itemProgress, problemText, repeatedNumbers,
   insuranceOf, houseState, checksByHouse, toMarkOk,
@@ -204,9 +204,14 @@ export function renderDashboard(d, rows) {
 
 /* ---------- casas ---------- */
 
-export const emptyHousesFilter = () => ({ q: '', zone: '', state: '', item: '', seguro: '', titular: '', sort: 'nome' });
-const filterOn = f => Boolean(norm(f.q).trim() || f.zone || f.state || f.item || f.seguro || f.titular);
+export const emptyHousesFilter = () => ({ q: '', zone: '', state: '', item: '', seguro: '', seguradora: '', titular: '', sort: 'nome' });
+const filterOn = f => Boolean(norm(f.q).trim() || f.zone || f.state || f.item || f.seguro || f.seguradora || f.titular);
 const hasProblem = (r, key) => [...r.urgent, ...r.pending].some(p => p.key === key);
+
+// Filtro da seguradora: o nome sem acentos nem maiúsculas (insurerKey) ou NO_INSURER, para as apólices sem seguradora.
+export const NO_INSURER = '__por_indicar__';
+const insurerOf = r => cleanInsurer(r.insurance.policy?.insurer);
+const insurerMatch = (r, k) => Boolean(r.insurance.policy) && (k === NO_INSURER ? !insurerOf(r) : insurerKey(insurerOf(r)) === k);
 
 export function filterRows(rows, f) {
   const q = norm(f.q).trim();
@@ -215,8 +220,9 @@ export function filterRows(rows, f) {
     && (!f.zone || (f.zone === NO_ZONE ? !cleanZone(r.h.zone) : norm(cleanZone(r.h.zone)) === zone))
     && (!f.item || (f.item === 'qualquer' ? r.urgent.length + r.pending.length > 0 : hasProblem(r, f.item)))
     && (!f.seguro || r.insurance.state === f.seguro)
+    && (!f.seguradora || insurerMatch(r, f.seguradora))
     && (!f.titular || (f.titular === 'sem' ? !r.insurance.policy : r.insurance.policy?.payer === f.titular))
-    && (!q || norm(`${r.h.name} ${r.h.zone || ''} ${r.h.al_number || ''} ${r.h.address || ''}`).includes(q)));
+    && (!q || norm(`${r.h.name} ${r.h.zone || ''} ${r.h.al_number || ''} ${r.h.address || ''} ${insurerOf(r)}`).includes(q)));
   const byState = (a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state);
   return list.sort((a, b) => (f.sort === 'estado' ? byState(a, b) : 0) || compareText(a.h.name, b.h.name));
 }
@@ -230,9 +236,15 @@ function cell(r, k) {
   return html`<td class="mx-c"><button class="mxb ${st || 'none'}${ch?.note ? ' noted' : ''}" type="button" data-action="a-cell" data-house="${r.h.id}" data-item="${k}" title="${label}" aria-label="${r.h.name}, ${label}">${st ? SYMBOL[st] : ''}</button></td>`;
 }
 
-function insuranceCell(r) {
+// Seguradora da apólice: em destaque (com o texto pesquisado marcado) ou «Seguradora por indicar», a cinzento.
+function insurerTag(p, q) {
+  const name = cleanInsurer(p.insurer);
+  return name ? html`<b class="ins-co">${highlight(name, q)}</b>` : html`<span class="ins-co none">Seguradora por indicar</span>`;
+}
+
+function insuranceCell(r, f) {
   const p = r.insurance.policy;
-  const body = html`${insuranceChip(r.insurance)}<small>${insuranceText(r.insurance)}</small>`;
+  const body = html`${insuranceChip(r.insurance)}${p ? insurerTag(p, f.q) : ''}<small>${insuranceText(r.insurance)}</small>`;
   return p ? html`<a class="mx-ins" href="#alojamentos/apolice-${p.id}">${body}</a>` : html`<span class="mx-ins">${body}</span>`;
 }
 
@@ -247,7 +259,7 @@ function matrix(list, f) {
     <tbody>${list.map(r => html`<tr>
       <th class="mx-h" scope="row"><a href="#alojamentos/casa-${r.h.id}">${highlight(r.h.name, f.q)}</a>${subLine(r.h) ? html`<small>${highlight(subLine(r.h), f.q)}</small>` : ''}</th>
       <td><span class="mx-st">${stateChip(r.state)}${allOkButton(r)}</span></td>
-      <td>${insuranceCell(r)}</td>
+      <td>${insuranceCell(r, f)}</td>
       ${MX_KEYS.map(k => cell(r, k))}
     </tr>`)}</tbody>
   </table></div>`;
@@ -260,7 +272,7 @@ function houseCard(r, f) {
   return html`<div class="acard">
     <span class="ac-top"><a class="ac-t" href="#alojamentos/casa-${r.h.id}">${highlight(r.h.name, f.q)}</a>${stateChip(r.state)}</span>
     ${subLine(r.h) ? html`<span class="ac-s">${highlight(subLine(r.h), f.q)}</span>` : ''}
-    <span class="ac-ins">${insuranceChip(r.insurance)}<span>${insuranceText(r.insurance)}</span></span>
+    <span class="ac-ins">${insuranceChip(r.insurance)}<span>${r.insurance.policy ? html`${insurerTag(r.insurance.policy, f.q)} · ` : ''}${insuranceText(r.insurance)}</span></span>
     ${problems.length ? html`<span class="ac-p">${problems.map(([p, cls]) => html`<span class="tag ${cls}">${problemText(p)}</span>`)}</span>` : ''}
     ${r.unknown.length || ok ? html`<span class="ac-f">${r.unknown.length ? html`<span class="ac-u">${plural(r.unknown.length, 'item por verificar', 'itens por verificar')}</span>` : ''}${ok}</span>` : ''}
   </div>`;
@@ -288,7 +300,7 @@ export function stateChips(rows, f) {
 
 const opt = (v, label, cur) => html`<option value="${v}"${cur === v ? raw(' selected') : ''}>${label}</option>`;
 
-const extraFilters = f => [f.zone, f.item, f.seguro, f.titular].filter(Boolean).length + (f.sort !== 'nome' ? 1 : 0);
+const extraFilters = f => [f.zone, f.item, f.seguro, f.seguradora, f.titular].filter(Boolean).length + (f.sort !== 'nome' ? 1 : 0);
 
 export function filtersToggle(f, open) {
   const n = extraFilters(f);
@@ -300,6 +312,9 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
   const zones = zonesOf(rows.map(r => r.h));
   const noZone = rows.filter(r => !cleanZone(r.h.zone)).length;
   if (f.zone && f.zone !== NO_ZONE && !zones.some(z => z.zone === f.zone)) f.zone = '';
+  const insurers = insurersOf(rows.map(r => r.insurance.policy).filter(Boolean));
+  const noInsurer = rows.filter(r => r.insurance.policy && !insurerOf(r)).length;
+  if (f.seguradora && f.seguradora !== NO_INSURER && !insurers.some(i => insurerKey(i.name) === f.seguradora)) f.seguradora = '';
   return html`<div class="page-head">
     <div><span class="pill">Alojamentos</span><h1>Casas</h1>
       <p class="sub">Estado de cada casa: seguro, documentação e o que tem de estar na casa.</p></div>
@@ -309,7 +324,7 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
     </div>
   </div>
   <div class="toolbar">
-    <label class="search">${icon('search')}<input id="aSearch" type="search" value="${f.q}" placeholder="Pesquisar por casa, zona ou nº de registo" aria-label="Pesquisar casas" autocomplete="off"></label>
+    <label class="search">${icon('search')}<input id="aSearch" type="search" value="${f.q}" placeholder="Pesquisar por casa, registo ou seguradora" aria-label="Pesquisar casas" autocomplete="off"></label>
     <div class="chips" id="aStates" role="group" aria-label="Estado">${stateChips(rows, f)}</div>
   </div>
   <button class="btn btn-ghost btn-sm al-ftoggle" id="aFiltersBtn" type="button" data-action="a-filters" aria-expanded="${String(open)}" aria-controls="aFilters">${filtersToggle(f, open)}</button>
@@ -319,6 +334,8 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
     <select class="inline" id="aItem" aria-label="Em falta ou a corrigir">${opt('', 'Em falta ou a corrigir: tudo', f.item)}${opt('qualquer', 'Com algo em falta ou a corrigir', f.item)}
       ${['doc', 'casa'].map(g => html`<optgroup label="${GROUPS[g]}">${ITEMS.filter(i => i.group === g).map(i => opt(i.key, `${i.label} em falta ou a corrigir`, f.item))}</optgroup>`)}</select>
     <select class="inline" id="aSeguro" aria-label="Seguro">${opt('', 'Seguro: todos', f.seguro)}${Object.entries(INSURANCE).map(([k, s]) => opt(k, `Seguro: ${s.label.toLowerCase()}`, f.seguro))}</select>
+    ${insurers.length || noInsurer ? html`<select class="inline" id="aSeguradora" aria-label="Seguradora">${opt('', 'Todas as seguradoras', f.seguradora)}
+      ${insurers.map(i => opt(insurerKey(i.name), `${i.name} (${i.n})`, f.seguradora))}${noInsurer ? opt(NO_INSURER, `Seguradora por indicar (${noInsurer})`, f.seguradora) : ''}</select>` : ''}
     <select class="inline" id="aTitular" aria-label="Titular do seguro">${opt('', 'Titular: todos', f.titular)}${opt('hd', 'Titular: HD Properties', f.titular)}${opt('proprietario', 'Titular: proprietário', f.titular)}${opt('sem', 'Sem apólice', f.titular)}</select>
     <select class="inline" id="aSort" aria-label="Ordenar">${opt('nome', 'Ordenar por nome', f.sort)}${opt('estado', 'Ordenar por estado', f.sort)}</select>
   </div>

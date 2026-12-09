@@ -365,7 +365,7 @@ function pickAll(on) {
   document.querySelector('[data-pick-all]')?.focus();
 }
 
-const HOUSE_SELECTS = { aZone: 'zone', aItem: 'item', aSeguro: 'seguro', aTitular: 'titular', aSort: 'sort' };
+const HOUSE_SELECTS = { aZone: 'zone', aItem: 'item', aSeguro: 'seguro', aSeguradora: 'seguradora', aTitular: 'titular', aSort: 'sort' };
 
 export function lodgingChange(e) {
   const t = e.target;

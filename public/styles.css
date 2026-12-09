@@ -976,6 +976,9 @@ table.mx thead tr:nth-child(2) th:nth-child(5),table.mx tbody td:nth-child(8){bo
 table.mx thead tr:nth-child(2) th:first-child,table.mx tbody td:nth-child(4){border-left:2px solid var(--line-2)}
 .mx-ins{display:grid;gap:3px;justify-items:start;color:inherit;text-decoration:none}
 .mx-ins small{font-size:11.5px;color:var(--muted)}
+.ins-co{font-weight:600;color:var(--ink)}
+.ins-co.none{font-weight:400;color:var(--muted)}
+.mx-ins .ins-co{font-size:12.5px}
 a.mx-ins:hover small{text-decoration:underline}
 .mxb{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border-radius:7px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);font-size:13px;font-weight:700;line-height:1;vertical-align:middle}
 button.mxb:hover{border-color:var(--ink-2)}

@@ -37,10 +37,10 @@ const yearAfter = start => addDays(addYears(start, 1), -1);
 
 /* ---------- apólice: nova ou editar ---------- */
 
-export function openPolicyForm({ houses, policy = null, house = null }, after) {
+export function openPolicyForm({ houses, policies = [], policy = null, house = null }, after) {
   const p = policy;
   const list = sortHouses(houses.filter(h => h.active || h.id === p?.house_id));
-  const m = openModal(html`${modalHead(p ? 'Editar apólice' : 'Nova apólice', p ? '' : 'Só a casa, a seguradora e o período são obrigatórios. O resto pode ser preenchido mais tarde.')}
+  const m = openModal(html`${modalHead(p ? 'Editar apólice' : 'Nova apólice', p ? '' : 'Só a casa e o período são obrigatórios. O resto pode ser preenchido mais tarde.')}
     <form class="modal-b" id="policyForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
@@ -50,7 +50,8 @@ export function openPolicyForm({ houses, policy = null, house = null }, after) {
           <input id="f-type_other" name="type_other" value="${p?.type_other || ''}" maxlength="80" autocomplete="off" placeholder="Ex.: Acidentes pessoais, Responsabilidade civil extra"></div>
 
         ${heading('Seguradora')}
-        ${field('Seguradora', 'insurer', { value: p?.insurer, attrs: 'maxlength="80" autocomplete="off"', placeholder: 'Ex.: Fidelidade', hint: 'Pode ficar por indicar.' })}
+        ${field('Seguradora', 'insurer', { value: p?.insurer, attrs: 'maxlength="80" autocomplete="off" list="insurerList"', placeholder: 'Ex.: Fidelidade', hint: 'Pode ficar por indicar.' })}
+        <datalist id="insurerList">${R.insurersOf(policies).map(i => html`<option value="${i.name}"></option>`)}</datalist>
         ${field('Nº da apólice', 'policy_number', { value: p?.policy_number, attrs: 'maxlength="60" autocomplete="off"' })}
 
         ${heading('Período')}
