@@ -1,8 +1,9 @@
-// Alojamentos: seguro de cada casa, estado da casa, progresso de cada item e número de registo.
+// Alojamentos: seguro de cada casa, estado da casa, «Tudo OK», progresso de cada item e número de registo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ITEMS, ITEM, TEAM_ITEMS, itemsFor, canMark, insuranceOf, houseState, buildHouses, itemProgress, cleanAlNumber, repeatedNumbers, problemText,
+  ITEMS, ITEM, TEAM_ITEMS, ALL_OK_ITEMS, itemsFor, canMark, insuranceOf, houseState, buildHouses, itemProgress, cleanAlNumber, repeatedNumbers, problemText,
+  toMarkOk,
 } from '../public/js/alojamentos/regras.js';
 
 const today = '2026-12-07';
@@ -84,6 +85,22 @@ test('estado da casa: urgente, pendente, por verificar ou conforme', () => {
   const r3 = houseState(allOk({ extintor: 'falta', placa_al: 'falta' }), { state: 'expirado' });
   assert.deepEqual(r3.urgent.map(problemText), ['Seguro expirado', 'Extintor em falta']);
   assert.deepEqual(r3.pending.map(problemText), ['Placa AL em falta']);
+});
+
+test('«Tudo OK»: tudo menos o seguro; o que está OK ou «não se aplica» fica', () => {
+  assert.equal(ALL_OK_ITEMS.length, 15);
+  assert.ok(!ALL_OK_ITEMS.includes('seguro'));
+  assert.deepEqual(toMarkOk(new Map()), ALL_OK_ITEMS); // tudo por verificar
+  assert.deepEqual(toMarkOk(allOk()), []);
+  assert.deepEqual(toMarkOk(allOk({ placa_al: 'na', extintor: 'falta', siba: 'corrigir', seguro: 'falta' })), ['siba', 'extintor']);
+  // Uma linha só com nota (sem estado) conta como por verificar.
+  const noted = allOk();
+  noted.set('manta', { status: null, note: 'Pedi' });
+  assert.deepEqual(toMarkOk(noted), ['manta']);
+  // Depois de «Tudo OK», a casa fica conforme se o seguro estiver válido (o «não se aplica» conta como verificado).
+  const after = allOk({ placa_al: 'na' });
+  assert.equal(houseState(after, { state: 'valido' }).state, 'conforme');
+  assert.equal(houseState(after, { state: 'por_verificar' }).state, 'por_verificar');
 });
 
 test('todas as casas: só as que estão em uso, com o progresso de cada item', () => {

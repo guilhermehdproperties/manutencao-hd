@@ -55,6 +55,7 @@ test('entra nos alojamentos, nas verificações e nos seguros', async () => {
   assert.equal((await call('PUT', `/api/alojamentos/casas/${mar}`, diana, { al_number: '123/AL' })).status, 200);
   assert.equal((await call('GET', '/api/verificacoes', diana)).status, 200);
   assert.equal((await call('PUT', '/api/verificacoes', diana, { item: 'registo_al', houses: [mar], status: 'ok' })).status, 200);
+  assert.equal((await call('POST', `/api/alojamentos/casas/${mar}/tudo-ok`, diana, {})).data.changed, 14); // «Tudo OK»
   assert.equal((await call('GET', '/api/seguros/definicoes', diana)).status, 200);
   assert.equal((await call('GET', '/ficheiros/seguros/999', diana)).status, 404); // pode abrir (este documento é que não existe)
   assert.equal((await call('POST', '/api/push/test', diana)).status, 200);

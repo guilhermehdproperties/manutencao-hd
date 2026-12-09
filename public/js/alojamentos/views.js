@@ -5,7 +5,7 @@ import { diffDays, todayLisbon } from '../dates.js';
 import { policyName, insurerName, PAYERS, STATES as POLICY_STATES, policyState, replacedIds } from '../seguros/regras.js';
 import {
   ITEMS, ITEM, GROUPS, STATUS, INSURANCE, HOUSE_STATES, STATE_ORDER, TEAM_ITEMS, itemProgress, problemText, repeatedNumbers,
-  insuranceOf, houseState, checksByHouse,
+  insuranceOf, houseState, checksByHouse, toMarkOk,
 } from './regras.js';
 import { progressBar, checkRows, checkRow, marks } from './marcar.js';
 
@@ -14,6 +14,41 @@ import { progressBar, checkRows, checkRow, marks } from './marcar.js';
 export const stateChip = st => html`<span class="st ${HOUSE_STATES[st].cls}">${HOUSE_STATES[st].label}</span>`;
 export const insuranceChip = ins => html`<span class="st ${INSURANCE[ins.state].cls}">${INSURANCE[ins.state].label}</span>`;
 const subLine = h => [cleanZone(h.zone), h.al_number].filter(Boolean).join(' · ');
+const listText = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} e ${a.at(-1)}` : a[0] || '');
+
+/* ---------- «Tudo OK» numa casa ---------- */
+
+// Botão de uma casa em uso com alguma coisa por marcar: pequeno no quadro e nos cartões, normal na ficha.
+function allOkButton(r, { big = false } = {}) {
+  if (!r.h.active || !toMarkOk(r.checks).length) return '';
+  return html`<button class="${big ? 'btn btn-ghost allok-btn' : 'allok'}" type="button" data-action="a-all-ok" data-house="${r.h.id}" aria-label="Tudo OK: ${r.h.name}" title="Marcar todos os itens desta casa como OK">${icon('check', big ? 'ico' : 'ico sm')}Tudo OK</button>`;
+}
+
+// Pergunta antes de marcar: o que passa a OK (o que estava em falta ou a corrigir, pelo nome) e o que fica como está.
+export function allOkQuestion(r, keys) {
+  const statusOf = k => r.checks.get(k)?.status || null;
+  const problems = keys.filter(k => ['falta', 'corrigir'].includes(statusOf(k))).map(k => problemText({ key: k, status: statusOf(k) }));
+  const unknown = keys.filter(k => !['falta', 'corrigir'].includes(statusOf(k)));
+  const parts = [
+    unknown.length === 1 ? `${ITEM[unknown[0]].label} por verificar` : unknown.length ? `${unknown.length} itens por verificar` : null,
+    ...(problems.length > 4 ? [...problems.slice(0, 3), `mais ${problems.length - 3} em falta ou a corrigir`] : problems),
+  ].filter(Boolean);
+  const na = [...r.checks.values()].some(c => c.status === 'na');
+  const text = [
+    `${keys.length === 1 ? 'Passa' : 'Passam'} a OK: ${listText(parts)}.`,
+    na ? 'Os itens «Não se aplica» ficam como estão.' : '',
+    INSURANCE[r.insurance.state].level === 'ok' ? '' : 'O seguro não muda: vem das apólices.',
+    'Depois pode mudar qualquer item, como sempre.',
+  ].filter(Boolean).join(' ');
+  return { title: `Tudo OK: ${r.h.name}`, text };
+}
+
+// Mensagem depois de marcar (r: o estado da casa já atualizado).
+export function allOkDone(r, changed) {
+  if (!changed) return 'Nada mudou: já estava tudo OK.';
+  const ins = INSURANCE[r.insurance.state];
+  return `Tudo OK em ${r.h.name}.${ins.level === 'ok' ? '' : ` Falta tratar do seguro: ${ins.label.toLowerCase()}.`}`;
+}
 
 // "até 01/04/2027 · HD Properties", "acabou a 30/11/2026", "sem apólice registada".
 export function insuranceText(ins, { insurer = false } = {}) {
@@ -48,6 +83,8 @@ function changeText(r, names, houses) {
   if (!r.item && !r.item_max) return html`<b>${who}</b> alterou os dados do alojamento · ${where}`;
   if (it && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === r.to_value_max) return html`<b>${who}</b> marcou ${it.label}: ${statusLabel(r.to_value)} · ${where}`;
   if (it && r.kind === 'nota' && r.kind_max === 'nota') return html`<b>${who}</b> escreveu uma nota em ${it.label} · ${where}`;
+  // Vários itens a OK de uma vez numa casa: o botão «Tudo OK».
+  if (!it && r.houses === 1 && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === 'ok' && r.to_value_max === 'ok') return html`<b>${who}</b> marcou tudo OK · ${where}`;
   return html`<b>${who}</b> alterou ${it ? it.label : 'a verificação'} · ${where}`;
 }
 
@@ -207,22 +244,24 @@ function matrix(list, f) {
     </thead>
     <tbody>${list.map(r => html`<tr>
       <th class="mx-h" scope="row"><a href="#alojamentos/casa-${r.h.id}">${highlight(r.h.name, f.q)}</a>${subLine(r.h) ? html`<small>${highlight(subLine(r.h), f.q)}</small>` : ''}</th>
-      <td>${stateChip(r.state)}</td>
+      <td><span class="mx-st">${stateChip(r.state)}${allOkButton(r)}</span></td>
       <td>${insuranceCell(r)}</td>
       ${MX_KEYS.map(k => cell(r, k))}
     </tr>`)}</tbody>
   </table></div>`;
 }
 
+// Cartão de uma casa: o nome abre a ficha (e o cartão todo, com o CSS); o botão «Tudo OK» fica fora do link.
 function houseCard(r, f) {
   const problems = [...r.urgent.map(p => [p, 'crit']), ...r.pending.map(p => [p, 'warn'])];
-  return html`<a class="acard" href="#alojamentos/casa-${r.h.id}">
-    <span class="ac-top"><span class="ac-t">${highlight(r.h.name, f.q)}</span>${stateChip(r.state)}</span>
+  const ok = allOkButton(r);
+  return html`<div class="acard">
+    <span class="ac-top"><a class="ac-t" href="#alojamentos/casa-${r.h.id}">${highlight(r.h.name, f.q)}</a>${stateChip(r.state)}</span>
     ${subLine(r.h) ? html`<span class="ac-s">${highlight(subLine(r.h), f.q)}</span>` : ''}
     <span class="ac-ins">${insuranceChip(r.insurance)}<span>${insuranceText(r.insurance)}</span></span>
     ${problems.length ? html`<span class="ac-p">${problems.map(([p, cls]) => html`<span class="tag ${cls}">${problemText(p)}</span>`)}</span>` : ''}
-    ${r.unknown.length ? html`<span class="ac-u">${plural(r.unknown.length, 'item por verificar', 'itens por verificar')}</span>` : ''}
-  </a>`;
+    ${r.unknown.length || ok ? html`<span class="ac-f">${r.unknown.length ? html`<span class="ac-u">${plural(r.unknown.length, 'item por verificar', 'itens por verificar')}</span>` : ''}${ok}</span>` : ''}
+  </div>`;
 }
 
 export const wideScreen = () => matchMedia('(min-width: 1061px)').matches;
@@ -356,10 +395,30 @@ function logLine(l) {
   return html`<b>${LOG_KIND[l.kind] || l.kind}</b>: ${l.to_value || 'apagado'}`;
 }
 
+// «Tudo OK»: vários itens a OK na mesma ação ficam numa linha, com o que estava em falta ou a corrigir.
+const okMark = l => l.kind === 'estado' && l.to_value === 'ok' && !String(l.batch).startsWith('importacao');
+function logGroups(log) {
+  const out = [];
+  for (const l of log) {
+    const last = out.at(-1);
+    if (last && l.batch && last[0].batch === l.batch && okMark(l) && last.every(okMark)) last.push(l);
+    else out.push([l]);
+  }
+  return out;
+}
+
+const ITEM_ORDER = new Map(ITEMS.map((it, i) => [it.key, i]));
+function allOkLine(lines) {
+  const before = lines.filter(l => ['falta', 'corrigir'].includes(l.from_value))
+    .sort((a, b) => (ITEM_ORDER.get(a.item) ?? 99) - (ITEM_ORDER.get(b.item) ?? 99))
+    .map(l => `${ITEM[l.item]?.label || l.item} ${l.from_value === 'falta' ? 'em falta' : 'a corrigir'}`);
+  return html`<b>Tudo OK</b>: ${plural(lines.length, 'item passou', 'itens passaram')} a OK${before.length ? ` (antes: ${before.join(', ')})` : ''}`;
+}
+
 function historyCard(log, today) {
   return html`<section class="card">
     <div class="card-h"><h2>Histórico</h2><span class="meta">As alterações mais recentes</span></div>
-    ${log.length ? html`<ul class="changes">${log.map(l => html`<li><span class="ch-w">${logLine(l)}<small>${String(l.batch).startsWith('importacao') ? 'Importação do Excel' : l.user_name || 'Alguém'}</small></span><time class="num">${whenText(l.created_at, today)}</time></li>`)}</ul>`
+    ${log.length ? html`<ul class="changes">${logGroups(log).map(([l, ...more]) => html`<li><span class="ch-w">${more.length ? allOkLine([l, ...more]) : logLine(l)}<small>${String(l.batch).startsWith('importacao') ? 'Importação do Excel' : l.user_name || 'Alguém'}</small></span><time class="num">${whenText(l.created_at, today)}</time></li>`)}</ul>`
       : html`<p class="empty">Ainda sem alterações.</p>`}
   </section>`;
 }
@@ -378,6 +437,7 @@ export function renderRecord(d, hd) {
       <p class="sub">${[cleanZone(r.h.zone), r.h.al_number ? `Registo ${r.h.al_number}` : 'Sem número de registo', r.h.address].filter(Boolean).join(' · ')}</p>
       ${r.h.active ? '' : html`<p class="sub"><span class="st mute">Arquivada</span></p>`}</div>
     <div class="actions">
+      ${allOkButton(r, { big: true })}
       <button class="btn btn-ghost" type="button" data-action="a-edit-house">${icon('pencil')}Editar dados</button>
       ${m ? html`<button class="btn btn-ghost" type="button" data-action="new-task" data-house="${r.h.id}">${icon('plus')}Nova tarefa</button>
       <a class="btn btn-ghost" href="#casa-${r.h.id}">${icon('wrench')}Na manutenção</a>` : ''}

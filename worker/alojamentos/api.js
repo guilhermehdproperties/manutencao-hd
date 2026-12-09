@@ -6,7 +6,7 @@ import { json, body, bad, notFound, forbidden } from '../http.js';
 import { hasLodging, mustLodging, onlyLodging } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
-import { ITEM, TEAM_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
+import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
 import { OPEN_STAGES } from '../../public/js/stages.js';
 import { insuranceSettings, publicInsuranceSettings } from '../seguros/avisos.js';
 import { setSetting } from '../fleet/settings.js';
@@ -32,6 +32,8 @@ function insertMany(db, head, tail, rows, perRow, rowSql = `(${marks(perRow)})`)
 }
 
 const logRows = (db, rows) => insertMany(db, 'INSERT INTO house_check_log (house_id, item, kind, from_value, to_value, user_id, batch)', '', rows, 7);
+const upsertChecks = (db, rows) => insertMany(db, 'INSERT INTO house_checks (house_id, item, status, note, updated_by, updated_at)',
+  ' ON CONFLICT(house_id, item) DO UPDATE SET status = excluded.status, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at', rows, 6);
 
 /**
  * Marca um item em várias casas de uma vez: { item, houses: [ids], status?, note? }.
@@ -68,12 +70,38 @@ export async function saveChecks(db, user, b) {
   }
   if (rows.length) {
     await db.batch([
-      ...insertMany(db, 'INSERT INTO house_checks (house_id, item, status, note, updated_by, updated_at)',
-        ' ON CONFLICT(house_id, item) DO UPDATE SET status = excluded.status, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at', keep, 6),
+      ...upsertChecks(db, keep),
       ...parts(drop, 90).map(part => db.stmt(`DELETE FROM house_checks WHERE item = ? AND house_id IN (${marks(part.length)})`, [item.key, ...part])),
       ...logRows(db, logs),
     ]);
   }
+  return { changed: rows.length, rows };
+}
+
+/**
+ * «Tudo OK» numa casa: { items? }. Passam a OK os itens por verificar, em falta ou a corrigir (só os de `items`, se
+ * vier: os que a página mostrou na pergunta). O que está OK ou «não se aplica», as notas e o seguro (vem das apólices)
+ * ficam como estão. Fica no histórico como uma só ação. Devolve as linhas novas, como saveChecks.
+ */
+export async function markAllOk(db, user, hid, b) {
+  const h = await houseOr404(db, hid);
+  if (!h.active) throw bad('Esta casa foi arquivada entretanto. Atualize a página.');
+  let keys = ALL_OK_ITEMS;
+  if (b && 'items' in b) {
+    if (!Array.isArray(b.items) || b.items.length > 50 || b.items.some(k => !ALL_OK_ITEMS.includes(k))) throw bad('Pedido inválido.');
+    keys = ALL_OK_ITEMS.filter(k => b.items.includes(k));
+  }
+  const before = new Map((await db.all('SELECT item, status, note FROM house_checks WHERE house_id = ?', h.id)).map(r => [r.item, r]));
+  const at = stamp(), batch = crypto.randomUUID();
+  const keep = [], logs = [], rows = [];
+  for (const k of keys) {
+    const old = before.get(k) || { status: null, note: null };
+    if (old.status === 'ok' || old.status === 'na') continue;
+    keep.push([h.id, k, 'ok', old.note, user.id, at]);
+    logs.push([h.id, k, 'estado', old.status, 'ok', user.id, batch]);
+    rows.push({ house_id: h.id, item: k, status: 'ok', note: old.note, updated_by: user.id, updated_at: at });
+  }
+  if (rows.length) await db.batch([...upsertChecks(db, keep), ...logRows(db, logs)]);
   return { changed: rows.length, rows };
 }
 
@@ -135,6 +163,12 @@ export function registerLodging(api) {
       .map(([k, kind]) => [h.id, null, kind, h[k] ?? null, row[k], user.id, batch]);
     if (logs.length) await db.batch([db.updateStmt('houses', h.id, row), ...logRows(db, logs)]);
     return json({ ok: true, house: { ...h, ...row } });
+  });
+
+  // «Tudo OK» numa casa (botão no quadro e nos cartões das casas e na ficha).
+  api.post('/api/alojamentos/casas/:id/tudo-ok', async ({ db, req, user, params }) => {
+    mustLodging(user);
+    return json(await markAllOk(db, user, params.id, await body(req)));
   });
 
   // Verificações para a equipa e a administração da manutenção: casas em uso e o que está na casa.

@@ -4,9 +4,11 @@
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural } from '../core.js';
 import { store, loadStore, rebuild, patchChecks } from './store.js';
-import { ITEM, STATUS, buildHouses, itemProgress } from './regras.js';
+import { ITEM, STATUS, buildHouses, itemProgress, toMarkOk } from './regras.js';
 import { renderItems, renderItemPage, filterIds, itemList, statusChips, bulkBar, progressBar, progressText, emptyItemFilter, openMarkModal, openNoteModal } from './marcar.js';
-import { renderDashboard, renderHousesPage, houseResults, stateChips, filtersToggle, housesCsv, emptyHousesFilter, renderRecord } from './views.js';
+import {
+  renderDashboard, renderHousesPage, houseResults, stateChips, filtersToggle, housesCsv, emptyHousesFilter, renderRecord, allOkQuestion, allOkDone,
+} from './views.js';
 import { INSURANCE_ROUTES, loadInsurance, drawInsurance, insuranceTitle, showCover } from '../seguros/app.js';
 
 const lod = {
@@ -173,12 +175,16 @@ function houseOf(hid) {
   return list?.find(h => h?.id === hid) || { id: hid, name: '' };
 }
 
-// Grava e atualiza os dados que estiverem carregados, sem os pedir outra vez.
+// Junta as verificações gravadas aos dados que estiverem carregados, sem os pedir outra vez.
+function patchLoaded(rows) {
+  if (store.data) { patchChecks(store.data.checks, rows); rebuild(); }
+  if (lod.team) { patchChecks(lod.team.checks, rows); lod.teamRows = teamRows(lod.team); }
+  patchChecks(hooks.houseChecks?.(), rows);
+}
+
 async function saveMarks(b) {
   const r = await api('/verificacoes', { method: 'PUT', body: b });
-  if (store.data) { patchChecks(store.data.checks, r.rows); rebuild(); }
-  if (lod.team) { patchChecks(lod.team.checks, r.rows); lod.teamRows = teamRows(lod.team); }
-  patchChecks(hooks.houseChecks?.(), r.rows);
+  patchLoaded(r.rows);
   return r;
 }
 
@@ -291,6 +297,24 @@ export const lodgingActions = {
     const it = ITEM[lod.item], ids = [...lod.sel];
     if (!it || !ids.length) return;
     noteFor(ids, it, '', `Em ${plural(ids.length, 'casa escolhida', 'casas escolhidas')}. Fica no lugar da nota que já tiverem.`);
+  },
+  // «Tudo OK» numa casa (quadro, cartões e ficha): pergunta o que muda e marca tudo de uma vez.
+  // Vai a lista dos itens da pergunta: o que outra pessoa marcar entretanto não muda sem se ver.
+  'a-all-ok': async el => {
+    const hid = Number(el.dataset.house), r = store.byId.get(hid);
+    const keys = r ? toMarkOk(r.checks) : [];
+    if (!keys.length) { toast('Já está tudo OK nesta casa.'); return; }
+    if (!await confirmDialog({ ...allOkQuestion(r, keys), action: 'Marcar tudo OK', danger: false })) return;
+    if (el.isConnected) el.disabled = true;
+    try {
+      const res = await api(`/alojamentos/casas/${hid}/tudo-ok`, { method: 'POST', body: { items: keys } });
+      patchLoaded(res.rows);
+      toast(allOkDone(store.byId.get(hid) || r, res.changed));
+      await afterSave(`a[href="#alojamentos/casa-${hid}"]`);
+    } catch (err) {
+      toast(err.message, true);
+      if (el.isConnected) el.disabled = false;
+    }
   },
   'a-unpick': () => { lod.sel.clear(); redrawItem(); },
   'a-vstatus': el => { lod.itemFilter.status = el.dataset.key; refilter(); },
