@@ -66,6 +66,16 @@ test('entra nos alojamentos, nas verificações e nos seguros', async () => {
   assert.equal((await call('GET', '/api/me', admin)).data.houses.length, 1);
 });
 
+test('acrescenta e altera casas nos alojamentos (a mesma lista da manutenção)', async () => {
+  const r = await call('POST', '/api/alojamentos/casas', diana, { name: 'Casa da Diana', zone: 'Vilamoura', al_number: '777' });
+  assert.equal(r.status, 201);
+  assert.equal((await call('PUT', `/api/alojamentos/casas/${r.data.id}`, diana, { name: 'Casa da Diana 2', zone: 'Vilamoura', al_number: '777/AL' })).status, 200);
+  const h = (await call('GET', `/api/alojamentos/casas/${r.data.id}`, diana)).data.house;
+  assert.deepEqual([h.name, h.zone, h.al_number], ['Casa da Diana 2', 'Vilamoura', '777/AL']);
+  // A manutenção vê a casa nova, com o nome novo.
+  assert.ok((await call('GET', '/api/houses', admin)).data.houses.some(x => x.id === r.data.id && x.name === 'Casa da Diana 2'));
+});
+
 test('não entra na manutenção nem na frota (nem nos documentos dos orçamentos)', async () => {
   const blocked = [
     ['GET', '/api/tasks?from=2026-12-01&to=2026-12-31'], ['GET', '/api/tasks/list'], ['POST', '/api/tasks', { title: 'Teste', due_date: '2026-12-10' }],

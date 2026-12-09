@@ -80,7 +80,8 @@ function changeText(r, names, houses) {
   const who = names.get(r.user_id) || 'Alguém';
   const where = r.houses === 1 ? houses.get(r.house_id)?.name || 'uma casa' : plural(r.houses, 'casa', 'casas');
   const it = r.item && r.item === r.item_max ? ITEM[r.item] : null;
-  if (!r.item && !r.item_max) return html`<b>${who}</b> alterou os dados do alojamento · ${where}`;
+  if (r.kind === 'criada' && r.kind_max === 'criada') return html`<b>${who}</b> acrescentou a casa · ${where}`;
+  if (!r.item && !r.item_max) return html`<b>${who}</b> alterou os dados da casa · ${where}`;
   if (it && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === r.to_value_max) return html`<b>${who}</b> marcou ${it.label}: ${statusLabel(r.to_value)} · ${where}`;
   if (it && r.kind === 'nota' && r.kind_max === 'nota') return html`<b>${who}</b> escreveu uma nota em ${it.label} · ${where}`;
   // Vários itens a OK de uma vez numa casa: o botão «Tudo OK».
@@ -182,7 +183,8 @@ function repeatedCard(d) {
 export function renderDashboard(d, rows) {
   if (!rows.length) {
     return html`<div class="page-head"><div><span class="pill">Alojamentos</span><h1>Alojamentos</h1></div></div>
-    <div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>As casas acrescentam-se na manutenção (Casas → Nova casa).</p></div>`;
+    <div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>Acrescente a primeira casa. Fica também na manutenção.</p>
+      <button class="btn btn-primary" type="button" data-action="a-new-house">${icon('plus')}Nova casa</button></div>`;
   }
   const policies = d.policies.filter(p => p.status === 'ativa').length;
   return html`<div class="page-head">
@@ -301,7 +303,10 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
   return html`<div class="page-head">
     <div><span class="pill">Alojamentos</span><h1>Casas</h1>
       <p class="sub">Estado de cada casa: seguro, documentação e o que tem de estar na casa.</p></div>
-    <div class="actions hide-tab"><a class="btn btn-ghost" href="#alojamentos/verificar">${icon('clipboard')}Verificar</a></div>
+    <div class="actions">
+      <a class="btn btn-ghost hide-tab" href="#alojamentos/verificar">${icon('clipboard')}Verificar</a>
+      <button class="btn btn-primary" type="button" data-action="a-new-house">${icon('plus')}Nova casa</button>
+    </div>
   </div>
   <div class="toolbar">
     <label class="search">${icon('search')}<input id="aSearch" type="search" value="${f.q}" placeholder="Pesquisar por casa, zona ou nº de registo" aria-label="Pesquisar casas" autocomplete="off"></label>
@@ -388,11 +393,18 @@ function policiesCard(d, h) {
   </section>`;
 }
 
-const LOG_KIND = { numero: 'Nº de registo', notas: 'Notas do alojamento' };
+// Dados da casa no histórico: [nome, o que se escreve quando ficou vazio]. O nome mostra também o que era antes.
+const LOG_KIND = {
+  numero: ['Nº de registo', 'apagado'], notas: ['Notas do alojamento', 'apagadas'],
+  zona: ['Zona', 'apagada'], morada: ['Morada', 'apagada'],
+};
 function logLine(l) {
   if (l.kind === 'estado') return html`<b>${ITEM[l.item]?.label || l.item}</b>: ${statusLabel(l.from_value)} → ${statusLabel(l.to_value)}`;
   if (l.kind === 'nota') return html`<b>${ITEM[l.item]?.label || l.item}</b>: ${l.to_value ? html`nota «${l.to_value}»` : 'nota apagada'}`;
-  return html`<b>${LOG_KIND[l.kind] || l.kind}</b>: ${l.to_value || 'apagado'}`;
+  if (l.kind === 'criada') return html`<b>Casa acrescentada</b>`;
+  if (l.kind === 'nome') return html`<b>Nome</b>: ${l.from_value} → ${l.to_value}`;
+  const [label, empty] = LOG_KIND[l.kind] || [l.kind, 'apagado'];
+  return html`<b>${label}</b>: ${l.to_value || empty}`;
 }
 
 // «Tudo OK»: vários itens a OK na mesma ação ficam numa linha, com o que estava em falta ou a corrigir.
@@ -452,7 +464,7 @@ export function renderRecord(d, hd) {
         <div class="crows">
           ${checkRow(r.h, ITEM.registo_al, r.checks.get('registo_al'), {
             task, sub: r.h.al_number ? `Nº ${r.h.al_number}` : 'Sem número de registo',
-            extra: html`<button class="link c-task" type="button" data-action="a-edit-house">${icon('pencil', 'ico xs')}${r.h.al_number ? 'Alterar o número' : 'Escrever o número'}</button>`,
+            extra: html`<button class="link c-task" type="button" data-action="a-edit-house" data-focus="al_number">${icon('pencil', 'ico xs')}${r.h.al_number ? 'Alterar o número' : 'Escrever o número'}</button>`,
           })}
           ${insuranceRow(r)}
           ${docKeys.map(k => checkRow(r.h, ITEM[k], r.checks.get(k), { task }))}
@@ -466,7 +478,7 @@ export function renderRecord(d, hd) {
     <div class="stack">
       ${policiesCard(d, r.h)}
       <section class="card">
-        <div class="card-h"><h2>Notas do alojamento</h2><button class="btn btn-ghost btn-sm" type="button" data-action="a-edit-house">${icon('pencil', 'ico sm')}Editar</button></div>
+        <div class="card-h"><h2>Notas do alojamento</h2><button class="btn btn-ghost btn-sm" type="button" data-action="a-edit-house" data-focus="al_notes">${icon('pencil', 'ico sm')}Editar</button></div>
         <div class="card-b">${r.h.al_notes ? html`<div class="ins-notes" style="margin:0">${r.h.al_notes}</div>` : html`<p class="muted">Sem notas. Por exemplo: licença em nome do proprietário, contactos, o que ficou combinado.</p>`}</div>
       </section>
       ${m ? html`<section class="card">

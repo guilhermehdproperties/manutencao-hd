@@ -347,7 +347,7 @@ for (const more of [fleetActions, insuranceActions, lodgingActions]) {
 }
 initFleet(show);
 initInsurance(show);
-initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house });
+initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house, reloadMe: () => loadMe().catch(() => {}) });
 
 document.addEventListener('click', e => {
   const closer = e.target.closest('[data-close]');

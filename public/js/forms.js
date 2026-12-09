@@ -220,9 +220,10 @@ export function openTaskDetail(s, t, after) {
 
 /* ---------- casas ---------- */
 
-// Zona: escreve-se uma nova ou escolhe-se uma das que já existem (sugestões e botões rápidos).
-function zoneField(s, value) {
-  const zones = zonesOf(s.me.houses.filter(h => h.active));
+// Zona: escreve-se uma nova ou escolhe-se uma das que já existem (sugestões e botões rápidos), a partir das casas
+// que a página tem (na manutenção, as de /api/me; nos alojamentos, as de /api/alojamentos). Com wireZonePicks.
+export function zoneField(houses, value) {
+  const zones = zonesOf(houses.filter(h => h.active));
   return html`<div class="field"><label for="f-zone">Zona (opcional)</label>
     <input id="f-zone" name="zone" value="${value ?? ''}" maxlength="60" list="zoneList" autocomplete="off" placeholder="Ex.: Vilamoura">
     <datalist id="zoneList">${zones.map(z => html`<option value="${z.zone}"></option>`)}</datalist>
@@ -230,12 +231,23 @@ function zoneField(s, value) {
     <span class="hint">Serve para filtrar as casas, por exemplo Vilamoura ou Quarteira.</span></div>`;
 }
 
+// Os botões rápidos das zonas escrevem a zona no campo.
+export function wireZonePicks(m) {
+  m.querySelector('.zone-picks')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-zone]');
+    if (!b) return;
+    const input = m.querySelector('#f-zone');
+    input.value = b.dataset.zone;
+    input.focus();
+  });
+}
+
 export function openHouseForm(s, house, after) {
   const m = openModal(html`${modalHead(house ? 'Editar casa' : 'Nova casa')}
     <form class="modal-b" id="houseForm" novalidate>
       <div class="form-error" hidden></div>
       ${field('Nome da casa', 'name', { value: house?.name, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Casa da Praia' })}
-      ${zoneField(s, house?.zone)}
+      ${zoneField(s.me.houses, house?.zone)}
       ${field('Morada (opcional)', 'address', { value: house?.address, attrs: 'maxlength="200"' })}
       ${field('Notas (opcional)', 'notes', { type: 'textarea', value: house?.notes })}
     </form>
@@ -244,13 +256,7 @@ export function openHouseForm(s, house, after) {
       <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
       <button class="btn btn-primary" type="button" id="hSave">${icon('check', 'ico sm')}${house ? 'Guardar' : 'Criar casa'}</button>
     </div>`, { submit: () => save() });
-  m.querySelector('.zone-picks')?.addEventListener('click', e => {
-    const b = e.target.closest('[data-zone]');
-    if (!b) return;
-    const input = m.querySelector('#f-zone');
-    input.value = b.dataset.zone;
-    input.focus();
-  });
+  wireZonePicks(m);
   const btn = m.querySelector('#hSave');
   async function save(active = house ? Boolean(house.active) : true) {
     try {

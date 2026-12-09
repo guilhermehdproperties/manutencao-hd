@@ -13,7 +13,8 @@ import { registerReport } from './api-report.js';
 import { registerSuppliers } from './api-suppliers.js';
 import { registerFleet } from './fleet/api.js';
 import { registerInsurance } from './seguros/api.js';
-import { registerLodging } from './alojamentos/api.js';
+import { registerLodging, houseCreatedLog, houseEditLogs } from './alojamentos/api.js';
+import { houseInput, uniqueHouse } from './houses.js';
 import { TEAM_ITEMS } from '../public/js/alojamentos/regras.js';
 
 export const api = new Router();
@@ -151,30 +152,7 @@ api.post('/api/users/:id/invite', async ({ db, user, params, url }) => {
   return json({ username: u.username, invite_url: inviteUrl(url, await createInvite(db, u.id, user.id)) });
 });
 
-/* ---------- casas ---------- */
-
-const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
-// Zona da casa: se já existir escrita de outra forma ("vilamoura"), fica igual à que existe ("Vilamoura").
-async function zoneInput(db, v) {
-  const zone = str(v, 60)?.replace(/\s+/g, ' ');
-  if (!zone) return null;
-  const known = await db.all('SELECT DISTINCT zone FROM houses WHERE zone IS NOT NULL');
-  return known.find(r => fold(r.zone.trim()) === fold(zone))?.zone.trim() ?? zone;
-}
-
-// Sem o campo "zone" (versões antigas da aplicação ainda abertas), a zona que a casa já tem não se perde.
-const houseInput = async (db, b, current = null) => ({
-  name: required(b.name, 'o nome da casa', 80), address: str(b.address, 200), notes: str(b.notes, 1000),
-  zone: 'zone' in b ? await zoneInput(db, b.zone) : current?.zone ?? null,
-});
-
-async function uniqueHouse(fn) {
-  try { return await fn(); } catch (e) {
-    if (/UNIQUE/i.test(e.message)) throw new HttpError(409, 'Já existe uma casa com este nome.');
-    throw e;
-  }
-}
+/* ---------- casas (as mesmas nos alojamentos: regras comuns em worker/houses.js) ---------- */
 
 async function houseOr404(db, hid) {
   const h = await db.getRow('houses', hid);
@@ -206,10 +184,12 @@ api.get('/api/houses/:id', async ({ db, user, params }) => {
   return json({ today: todayLisbon(), house: h, tasks, quotes, checks });
 });
 
-// Qualquer pessoa pode acrescentar uma casa (por exemplo, ao registar um orçamento).
-api.post('/api/houses', async ({ db, req }) => {
+// Qualquer pessoa pode acrescentar uma casa (por exemplo, ao registar um orçamento). Fica no histórico dos alojamentos.
+api.post('/api/houses', async ({ db, req, user }) => {
   const row = await houseInput(db, await body(req));
-  return json({ id: await uniqueHouse(() => db.insert('houses', row)) }, 201);
+  const hid = await uniqueHouse(() => db.insert('houses', row));
+  await db.batch(houseCreatedLog(db, hid, row.name, user.id));
+  return json({ id: hid }, 201);
 });
 
 api.put('/api/houses/:id', async ({ db, req, user, params }) => {
@@ -217,7 +197,8 @@ api.put('/api/houses/:id', async ({ db, req, user, params }) => {
   const h = await houseOr404(db, id(params.id));
   const b = await body(req);
   const row = await houseInput(db, b, h);
-  await uniqueHouse(() => db.update('houses', h.id, { ...row, active: b.active === false ? 0 : 1 }));
+  // O nome, a zona e a morada que mudarem ficam também no histórico dos alojamentos.
+  await uniqueHouse(() => db.batch([db.updateStmt('houses', h.id, { ...row, active: b.active === false ? 0 : 1 }), ...houseEditLogs(db, h, row, user.id)]));
   return json({ ok: true });
 });
 
