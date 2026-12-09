@@ -50,7 +50,7 @@ export function taskRow(t, s, { showDate = false, showHouse = true } = {}) {
 
 function personFilter(s) {
   if (!s.isAdmin) return '';
-  const people = s.me.users.filter(u => u.active);
+  const people = s.me.users.filter(u => u.active && u.maintenance !== false);
   if (people.length < 2) return '';
   return html`<div class="chips" role="group" aria-label="Mostrar tarefas de" style="margin-bottom:16px">
     <button class="chip" type="button" data-action="person" data-id="" aria-pressed="${!s.person}">Todas</button>
@@ -240,7 +240,7 @@ function houseChecksCard(s, h) {
 /* ---------- pessoas (administração) ---------- */
 
 // Acessos de uma pessoa, para a lista e a página da conta.
-const accessNames = u => u.full_access ? ['Acesso total']
+const accessNames = u => u.full_access ? ['Acesso total'] : u.maintenance === false ? ['Só os alojamentos']
   : [u.role === 'admin' ? 'Administração da manutenção' : null, u.lodging ? 'Acesso aos alojamentos' : null].filter(Boolean);
 
 export function renderPeople(s) {
@@ -256,7 +256,7 @@ export function renderPeople(s) {
     <div><div class="p-name">${u.name}${accessNames(u).map(a => html`<span class="st brand">${a}</span>`)}${status(u)}</div>
       <div class="p-sub"><span>utilizador <code>${u.username}</code></span>
         <span>${u.devices ? plural(u.devices, 'aparelho com notificações', 'aparelhos com notificações') : 'sem notificações'}</span>
-        <span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>
+        ${u.maintenance === false ? '' : html`<span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>`}
         ${u.last_login ? html`<span>última entrada a ${fmtDate(u.last_login.slice(0, 10))}</span>` : ''}</div></div>
     <div class="p-act">${u.editable === false ? '' : html`
       ${u.active ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="invite" data-id="${u.id}">${icon('send', 'ico sm')}${u.has_password ? 'Link para nova palavra-passe' : 'Enviar link'}</button>` : ''}
@@ -380,13 +380,18 @@ export function installGuide(p) {
     </div>
     <div class="modal-f"><button class="btn btn-ghost" type="button" data-close>Fechar</button></div>`;
 }
+// O que chega ao telemóvel: à conta só dos alojamentos, só os avisos dos seguros.
+const pushWhat = s => s.maintenance === false
+  ? 'um aviso 15 e 3 dias antes do fim de cada seguro e, depois, uma vez por semana até a renovação ser registada'
+  : 'um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa';
+
 function pushCard(s) {
   const p = s.push || { state: 'unsupported' };
   const body = {
-    on: html`<div class="notice ok" style="margin:0">${icon('bell')}<div><b>As notificações estão ativas neste aparelho</b><p>Recebe um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa.${s.isAdmin ? ' Também recebe um aviso quando alguém conclui uma tarefa e quando o relatório mensal fica pronto.' : ''}</p></div></div>
+    on: html`<div class="notice ok" style="margin:0">${icon('bell')}<div><b>As notificações estão ativas neste aparelho</b><p>Recebe ${pushWhat(s)}.${s.isAdmin ? ' Também recebe um aviso quando alguém conclui uma tarefa e quando o relatório mensal fica pronto.' : ''}</p></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost" type="button" data-action="push-test">${icon('send', 'ico sm')}Enviar notificação de teste</button>
       <button class="btn btn-ghost" type="button" data-action="push-off">${icon('bell-off', 'ico sm')}Desativar</button></div>`,
-    off: html`<p class="big-note">Ative para receber um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa.</p>
+    off: html`<p class="big-note">Ative para receber ${pushWhat(s)}.</p>
       <div><button class="btn btn-primary" type="button" data-action="push-on">${icon('bell')}Ativar notificações</button></div>`,
     denied: html`<div class="notice warn" style="margin:0">${icon('bell-off')}<div><b>As notificações estão bloqueadas</b><p>${s.push?.ios ? 'Abra Definições → Notificações → Gestão HD e ative "Permitir notificações".' : 'Nas definições do browser ou do telemóvel, permita as notificações deste site e volte aqui.'}</p></div></div>`,
     'needs-install': html`<div class="notice info" style="margin:0">${icon('phone')}<div><b>Primeiro, adicione ao ecrã principal</b><p>No iPhone, as notificações só funcionam com a aplicação aberta pelo ícone do ecrã principal. Siga os passos acima.</p></div></div>`,
@@ -398,7 +403,7 @@ function pushCard(s) {
 export function renderAccount(s, welcome = false) {
   const u = s.me.user;
   return html`${welcome ? html`<div class="welcome"><h2>Olá, ${firstName(u.name)}!</h2>
-    <p>A sua conta está pronta. Para receber as tarefas no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
+    <p>A sua conta está pronta. Para receber ${s.maintenance === false ? 'os avisos dos seguros' : 'as tarefas'} no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
   <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${accessNames(u).map(a => ` · ${a}`).join('')}</p></div>
     <div class="actions"><button class="btn btn-ghost" type="button" data-action="logout">${icon('logout')}Sair</button></div></div>
   <div class="stack">

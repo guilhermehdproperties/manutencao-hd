@@ -4,7 +4,7 @@ import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
-import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, hasLodging, accessOf, publicUser } from './roles.js';
+import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, hasLodging, onlyLodging, accessOf, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
 import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
@@ -20,11 +20,14 @@ export const api = new Router();
 
 /* ---------- sessão ---------- */
 
+// As casas e os fornecedores são para os ecrãs da manutenção: a conta só dos alojamentos não os recebe
+// (os alojamentos têm os seus dados em /api/alojamentos).
 api.get('/api/me', async ({ db, user }) => {
+  const maintenance = !onlyLodging(user);
   const [users, houses, suppliers, devices, keys] = await Promise.all([
     db.all(`SELECT * FROM users ${isAdmin(user) ? '' : 'WHERE active = 1'} ORDER BY active DESC, name COLLATE NOCASE`),
-    db.all('SELECT * FROM houses ORDER BY active DESC, name COLLATE NOCASE'),
-    db.all('SELECT id, name, specialty, phone, active FROM suppliers ORDER BY active DESC, name COLLATE NOCASE'),
+    maintenance ? db.all('SELECT * FROM houses ORDER BY active DESC, name COLLATE NOCASE') : [],
+    maintenance ? db.all('SELECT id, name, specialty, phone, active FROM suppliers ORDER BY active DESC, name COLLATE NOCASE') : [],
     db.first('SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?', user.id),
     vapidKeys(db),
   ]);
@@ -69,17 +72,19 @@ api.get('/api/users', async ({ db, user }) => {
 const canEdit = (actor, u) => hasFull(actor) || !hasLodging(u);
 const FULL_ONLY = 'Só uma conta com acesso total pode alterar esta conta.';
 
-// Tipo de conta pedido: "access" (equipa, admin, total) ou, nos ecrãs antigos, "role" (mantém o acesso total que houver);
-// e "lodging" (também os alojamentos, para a equipa e a administração da manutenção; se não vier, fica como estava).
+// Tipo de conta pedido: "access" (equipa, admin, alojamentos, total) ou, nos ecrãs antigos, "role" (mantém o acesso total
+// e a conta só dos alojamentos que houver); e "lodging" (também os alojamentos, para a equipa e a administração da manutenção;
+// se não vier, fica como estava). A conta só dos alojamentos tem sempre os alojamentos.
 // Só o acesso total dá o acesso total ou os alojamentos.
 function accessInput(actor, b, current = null) {
   const access = 'access' in b ? oneOf(b.access, ACCESS, current ? accessOf(current) : 'equipa', 'tipo de conta')
+    : current && onlyLodging(current) ? 'alojamentos'
     : oneOf(b.role, ROLES, current?.role ?? 'equipa', 'tipo de conta') === 'admin' ? (current && hasFull(current) ? 'total' : 'admin') : 'equipa';
   if (access === 'total' && !(current && hasFull(current))) mustFull(actor, 'Só uma conta com acesso total pode dar acesso total.');
   const had = Boolean(current?.lodging_access) && !hasFull(current);
-  const lodging = access !== 'total' && ('lodging' in b ? b.lodging === true : had);
+  const lodging = access === 'alojamentos' || (access !== 'total' && ('lodging' in b ? b.lodging === true : had));
   if (lodging && !had) mustFull(actor, 'Só uma conta com acesso total pode dar acesso aos alojamentos.');
-  return { role: access === 'equipa' ? 'equipa' : 'admin', full_access: access === 'total' ? 1 : 0, lodging_access: lodging ? 1 : 0 };
+  return { role: access === 'total' ? 'admin' : access, full_access: access === 'total' ? 1 : 0, lodging_access: lodging ? 1 : 0 };
 }
 
 // Nome de utilizador a partir do primeiro nome: "José Silva" passa a "jose".
@@ -252,8 +257,10 @@ api.post('/api/push/unsubscribe', async ({ db, req, user }) => {
 
 api.post('/api/push/test', async ({ db, env, user }) => json(await notifyUser(db, env, user.id, {
   title: 'As notificações estão ativas',
-  body: 'É aqui que vão aparecer os avisos das suas tarefas.',
-  url: '/#calendario', tag: 'teste',
+  ...onlyLodging(user)
+    ? { body: 'É aqui que vão aparecer os avisos dos seguros.', url: '/#alojamentos/seguros' }
+    : { body: 'É aqui que vão aparecer os avisos das suas tarefas.', url: '/#calendario' },
+  tag: 'teste',
 })));
 
 registerTasks(api);

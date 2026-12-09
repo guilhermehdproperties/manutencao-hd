@@ -1,10 +1,11 @@
 // Áreas da aplicação (Manutenção, Frota e Alojamentos), os separadores de cada área e o botão principal do topo.
-// A manutenção é de toda a gente; a frota só aparece a quem tem acesso total e os alojamentos a quem tem acesso total
-// ou o acesso aos alojamentos (`needs`: a marca da conta, em `state`, de que a área precisa).
+// A manutenção é de toda a gente menos a conta só dos alojamentos; a frota só aparece a quem tem acesso total e os
+// alojamentos a quem tem acesso total ou o acesso aos alojamentos (`needs`: a marca da conta, em `state`, de que a área precisa).
+// A primeira área a que a conta tem acesso é a de entrada.
 import { html, icon } from './core.js';
 
 export const AREAS = {
-  manutencao: { label: 'Manutenção', icon: 'wrench', home: 'calendario' },
+  manutencao: { label: 'Manutenção', icon: 'wrench', home: 'calendario', needs: 'maintenance' },
   frota: { label: 'Frota', icon: 'car', home: 'frota', needs: 'full' },
   alojamentos: { label: 'Alojamentos', icon: 'key', home: 'alojamentos', needs: 'lodging' },
 };

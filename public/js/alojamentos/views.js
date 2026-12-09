@@ -368,7 +368,9 @@ export function renderRecord(d, hd) {
   const h = hd.house;
   const r = rowFor(d, { ...h, ...(d.houses.find(x => x.id === h.id) || {}) });
   const rep = [...repeatedNumbers(d.houses).values()].find(list => list.some(x => x.id === h.id));
+  // O que está em curso na manutenção (não vem para a conta só dos alojamentos, que também não cria tarefas).
   const m = hd.maintenance;
+  const task = Boolean(m);
   const docKeys = ITEMS.filter(i => i.group === 'doc' && !['seguro', 'registo_al'].includes(i.key)).map(i => i.key);
   return html`<a class="back" href="#alojamentos/casas">${icon('arrow-left', 'ico sm')}Todas as casas</a>
   <div class="page-head" style="margin-top:12px">
@@ -377,11 +379,11 @@ export function renderRecord(d, hd) {
       ${r.h.active ? '' : html`<p class="sub"><span class="st mute">Arquivada</span></p>`}</div>
     <div class="actions">
       <button class="btn btn-ghost" type="button" data-action="a-edit-house">${icon('pencil')}Editar dados</button>
-      <button class="btn btn-ghost" type="button" data-action="new-task" data-house="${r.h.id}">${icon('plus')}Nova tarefa</button>
-      <a class="btn btn-ghost" href="#casa-${r.h.id}">${icon('wrench')}Na manutenção</a>
+      ${m ? html`<button class="btn btn-ghost" type="button" data-action="new-task" data-house="${r.h.id}">${icon('plus')}Nova tarefa</button>
+      <a class="btn btn-ghost" href="#casa-${r.h.id}">${icon('wrench')}Na manutenção</a>` : ''}
     </div>
   </div>
-  ${r.h.active ? stateNotice(r) : html`<div class="notice info">${icon('archive', 'ico sm')}<span>Casa arquivada: já não conta nos alojamentos. Para a voltar a usar, edite-a na manutenção.</span></div>`}
+  ${r.h.active ? stateNotice(r) : html`<div class="notice info">${icon('archive', 'ico sm')}<span>Casa arquivada: já não conta nos alojamentos. Para a voltar a usar, ${m ? 'edite-a na manutenção' : 'peça a quem gere a manutenção'}.</span></div>`}
   ${rep ? html`<div class="notice warn">${icon('alert', 'ico sm')}<span>O número de registo ${r.h.al_number} também está em ${rep.filter(x => x.id !== h.id).map(x => x.name).join(', ')}. Confirme qual é o certo.</span></div>` : ''}
   <div class="two">
     <div class="stack">
@@ -389,16 +391,16 @@ export function renderRecord(d, hd) {
         <div class="card-h"><h2>Documentação</h2><span class="meta">Só com acesso aos alojamentos</span></div>
         <div class="crows">
           ${checkRow(r.h, ITEM.registo_al, r.checks.get('registo_al'), {
-            sub: r.h.al_number ? `Nº ${r.h.al_number}` : 'Sem número de registo',
+            task, sub: r.h.al_number ? `Nº ${r.h.al_number}` : 'Sem número de registo',
             extra: html`<button class="link c-task" type="button" data-action="a-edit-house">${icon('pencil', 'ico xs')}${r.h.al_number ? 'Alterar o número' : 'Escrever o número'}</button>`,
           })}
           ${insuranceRow(r)}
-          ${docKeys.map(k => checkRow(r.h, ITEM[k], r.checks.get(k)))}
+          ${docKeys.map(k => checkRow(r.h, ITEM[k], r.checks.get(k), { task }))}
         </div>
       </section>
       <section class="card">
         <div class="card-h"><h2>Na casa</h2><span class="meta">A equipa também vê e marca</span></div>
-        ${checkRows(r.h, r.checks, TEAM_ITEMS)}
+        ${checkRows(r.h, r.checks, TEAM_ITEMS, { task })}
       </section>
     </div>
     <div class="stack">
@@ -407,13 +409,13 @@ export function renderRecord(d, hd) {
         <div class="card-h"><h2>Notas do alojamento</h2><button class="btn btn-ghost btn-sm" type="button" data-action="a-edit-house">${icon('pencil', 'ico sm')}Editar</button></div>
         <div class="card-b">${r.h.al_notes ? html`<div class="ins-notes" style="margin:0">${r.h.al_notes}</div>` : html`<p class="muted">Sem notas. Por exemplo: licença em nome do proprietário, contactos, o que ficou combinado.</p>`}</div>
       </section>
-      <section class="card">
+      ${m ? html`<section class="card">
         <div class="card-h"><h2>Manutenção</h2><a class="link" href="#casa-${r.h.id}">Abrir a casa${icon('arrow-right', 'ico sm')}</a></div>
         <div class="card-b"><div class="m-stats">
           <span class="st ${m.open_tasks ? 'open' : 'mute'}">${plural(m.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>
           <span class="st ${m.open_quotes ? 'brand' : 'mute'}">${plural(m.open_quotes, 'orçamento em curso', 'orçamentos em curso')}</span>
         </div></div>
-      </section>
+      </section>` : ''}
       ${historyCard(hd.log, d.today)}
     </div>
   </div>`;

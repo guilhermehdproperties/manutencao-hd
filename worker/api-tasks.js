@@ -36,11 +36,11 @@ async function visibleTask(db, user, tid) {
   return t;
 }
 
-// Para quem: um número (pessoa) ou vazio/"todos" (qualquer pessoa da equipa).
+// Para quem: um número (pessoa) ou vazio/"todos" (qualquer pessoa da equipa). As contas só dos alojamentos não recebem tarefas.
 async function assigneeInput(db, v) {
   if (v === null || v === '' || v === 'todos') return null;
   const uid = id(v);
-  if (!await db.first('SELECT 1 FROM users WHERE id = ? AND active = 1', uid)) throw bad('Escolha para quem é a tarefa.');
+  if (!await db.first(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role != 'alojamentos'`, uid)) throw bad('Escolha para quem é a tarefa.');
   return uid;
 }
 

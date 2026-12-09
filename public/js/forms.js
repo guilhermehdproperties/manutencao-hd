@@ -43,8 +43,9 @@ const ALL = 'todos';
 const assigneeValue = t => t.assignee_id ?? ALL;
 const nameOf = (s, uid) => s.me.users.find(u => u.id === Number(uid))?.name || 'outra pessoa';
 
+// As contas só dos alojamentos não recebem tarefas.
 export function assigneeField(s, value, keepId = null) {
-  const people = s.me.users.filter(u => u.active || u.id === keepId);
+  const people = s.me.users.filter(u => (u.active && u.maintenance !== false) || u.id === keepId);
   const options = [['', '— Escolha —'], [ALL, 'Todos (qualquer pessoa da equipa)'], ...people.map(u => [u.id, u.id === s.me.user.id ? `${u.name} (eu)` : u.name])];
   return field('Para quem', 'assignee_id', { value, full: true, options, hint: 'As tarefas para todos aparecem no calendário de toda a equipa.' });
 }
@@ -269,6 +270,9 @@ export function openHouseForm(s, house, after) {
 
 /* ---------- pessoas (administração) ---------- */
 
+// Tipos de conta que já têm os alojamentos (sem a opção «Também os alojamentos»).
+const WITH_LODGING = ['alojamentos', 'total'];
+
 export function openPersonForm(s, p, after) {
   const colors = Object.entries(COLOR_NAMES);
   const access = p ? (p.full_access ? 'total' : p.role) : 'equipa';
@@ -281,9 +285,12 @@ export function openPersonForm(s, p, after) {
         ${field('Tipo de conta', 'access', { value: access, full: true, options: [
           ['equipa', 'Equipa: vê e conclui as suas tarefas'],
           ['admin', 'Administração da manutenção: vê e gere a manutenção'],
-          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota e os alojamentos']] : []),
+          ...(s.full ? [
+            ['alojamentos', 'Só os alojamentos: conformidade das casas e seguros'],
+            ['total', 'Acesso total: tudo, incluindo a frota e os alojamentos'],
+          ] : []),
         ] })}
-        ${s.full ? html`<label class="field full" id="pLodging" style="display:flex;gap:10px;align-items:center;font-size:14px" ${access === 'total' ? 'hidden' : ''}><input type="checkbox" name="lodging" value="1" ${p?.lodging && !p.full_access ? 'checked' : ''} style="width:18px;height:18px"> Também os alojamentos: conformidade das casas e seguros, com os custos (sem a frota)</label>` : ''}
+        ${s.full ? html`<label class="field full" id="pLodging" style="display:flex;gap:10px;align-items:center;font-size:14px" ${WITH_LODGING.includes(access) ? 'hidden' : ''}><input type="checkbox" name="lodging" value="1" ${p?.lodging && !p.full_access ? 'checked' : ''} style="width:18px;height:18px"> Também os alojamentos: conformidade das casas e seguros, com os custos (sem a frota)</label>` : ''}
         ${field('Cor no calendário', 'color', { value: p?.color || '', options: [['', 'Automática'], ...colors] })}
         ${p ? html`<label class="field full" style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" name="active" value="1" ${p.active ? 'checked' : ''} style="width:18px;height:18px"> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}
       </div>
@@ -293,15 +300,15 @@ export function openPersonForm(s, p, after) {
       <button class="btn btn-primary" type="button" id="pSave">${icon('check', 'ico sm')}${p ? 'Guardar' : 'Criar conta'}</button>
     </div>`, { submit: () => save() });
   const btn = m.querySelector('#pSave');
-  // O acesso total já inclui os alojamentos: a opção só aparece para a equipa e a administração da manutenção.
+  // O acesso total e a conta só dos alojamentos já incluem os alojamentos: a opção só aparece para a equipa e a administração da manutenção.
   const lodgingBox = m.querySelector('#pLodging');
-  if (lodgingBox) m.querySelector('[name="access"]').addEventListener('change', e => { lodgingBox.hidden = e.target.value === 'total'; });
+  if (lodgingBox) m.querySelector('[name="access"]').addEventListener('change', e => { lodgingBox.hidden = WITH_LODGING.includes(e.target.value); });
   async function save() {
     try {
       const d = readForm(m.querySelector('#personForm'));
       if (!d.name) throw new Error('Escreva o nome.');
       // Só quem tem acesso total vê (e muda) a opção dos alojamentos; sem ela, o servidor deixa como estava.
-      const lodging = lodgingBox ? { lodging: d.access !== 'total' && d.lodging === '1' } : {};
+      const lodging = lodgingBox ? { lodging: !WITH_LODGING.includes(d.access) && d.lodging === '1' } : {};
       await busy(btn, async () => {
         if (p) {
           await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, access: d.access, color: d.color || p.color, active: d.active === '1', ...lodging } });

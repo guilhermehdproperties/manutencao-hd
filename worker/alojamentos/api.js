@@ -3,7 +3,7 @@
 // da equipa e da administração da manutenção veem e marcam só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
 // public/js/alojamentos/regras.js.
 import { json, body, bad, notFound, forbidden } from '../http.js';
-import { hasLodging, mustLodging } from '../roles.js';
+import { hasLodging, mustLodging, onlyLodging } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
 import { ITEM, TEAM_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
@@ -110,14 +110,14 @@ export function registerLodging(api) {
     return json({ today: todayLisbon(), houses, checks, policies, renewals, recent, users, settings: publicInsuranceSettings(s) });
   });
 
-  // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção.
+  // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção (sem isso para a conta só dos alojamentos).
   api.get('/api/alojamentos/casas/:id', async ({ db, user, params }) => {
     mustLodging(user);
     const h = await houseOr404(db, params.id);
     const [log, maintenance] = await Promise.all([
       db.all(`SELECT l.id, l.item, l.kind, l.from_value, l.to_value, l.batch, l.created_at, u.name AS user_name
         FROM house_check_log l LEFT JOIN users u ON u.id = l.user_id WHERE l.house_id = ? ORDER BY l.id DESC LIMIT 80`, h.id),
-      db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ? AND status = 'aberta') AS open_tasks,
+      onlyLodging(user) ? null : db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ? AND status = 'aberta') AS open_tasks,
         (SELECT COUNT(*) FROM quotes WHERE house_id = ? AND status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes`, h.id, h.id, ...OPEN_STAGES),
     ]);
     return json({ today: todayLisbon(), house: h, log, maintenance });

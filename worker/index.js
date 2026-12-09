@@ -6,7 +6,7 @@ import { currentUser, sessionCookie, clearCookie, sessionSecret, keyMatches, has
 import { morningReminders, monthlyReportNotice, pedidoReminders } from './notify.js';
 import { reportSummary } from './api-report.js';
 import { id } from './validate.js';
-import { hasFull, hasLodging } from './roles.js';
+import { hasFull, hasLodging, onlyLodging, lodgingPath } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
 import { insuranceReminders } from './seguros/avisos.js';
 
@@ -86,6 +86,11 @@ async function handle(req, env, ctx) {
   if (!user) {
     if (path.startsWith('/ficheiros/')) return Response.redirect(new URL('/login', url).toString(), 302);
     return json({ error: 'A sessão terminou. Entre outra vez.' }, 401);
+  }
+  // Conta só dos alojamentos: nada da manutenção nem da frota (nem os documentos dos orçamentos).
+  if (onlyLodging(user) && !lodgingPath(path)) {
+    if (path.startsWith('/ficheiros/')) return new Response('Sem acesso.', { status: 403 });
+    return json({ error: 'Esta conta só tem acesso aos alojamentos.' }, 403);
   }
   const file = path.match(/^\/ficheiros\/(\d+)$/);
   if (file && req.method === 'GET') return serveFile(db, env, id(file[1]), url);

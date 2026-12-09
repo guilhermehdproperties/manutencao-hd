@@ -149,7 +149,7 @@ export function registerQuotes(api) {
     if (to === 'aprovado' && b.task && typeof b.task === 'object') {
       const t = b.task;
       const assignee = t.assignee_id === null || t.assignee_id === 'todos' ? null : id(t.assignee_id);
-      if (assignee && !await db.first('SELECT 1 FROM users WHERE id = ? AND active = 1', assignee)) throw bad('Escolha para quem é a tarefa.');
+      if (assignee && !await db.first(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role != 'alojamentos'`, assignee)) throw bad('Escolha para quem é a tarefa.');
       const due = date(t.due_date, 'data da tarefa');
       if (!due) throw bad('Indique a data da tarefa.');
       taskRow = {

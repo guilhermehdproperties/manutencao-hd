@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accessOf, hasFull, mustFull, hasLodging, mustLodging, publicUser } from '../worker/roles.js';
+import { accessOf, hasFull, mustFull, hasLodging, mustLodging, onlyLodging, lodgingPath, publicUser } from '../worker/roles.js';
 
 const equipa = { id: 4, role: 'equipa', full_access: 0, active: 1 };
 const admin = { id: 2, role: 'admin', full_access: 0, active: 1 };
@@ -48,4 +48,23 @@ test('o acesso aos alojamentos abre os alojamentos (e os seguros), mas não a fr
   assert.equal(u.full_access, false);
   assert.equal(publicUser(admin).lodging, false);
   assert.equal(publicUser(total).lodging, true);
+});
+
+test('a conta só dos alojamentos: os alojamentos (com os seguros) e mais nada', () => {
+  const so = { id: 6, role: 'alojamentos', full_access: 0, lodging_access: 1, active: 1 };
+  assert.equal(accessOf(so), 'alojamentos');
+  assert.equal(onlyLodging(so), true);
+  assert.equal(onlyLodging(alojamentos), false); // a equipa com os alojamentos continua na manutenção
+  assert.equal(onlyLodging(total), false);
+  assert.equal(hasLodging(so), true);
+  assert.equal(hasFull(so), false);
+  assert.equal(publicUser(so).maintenance, false);
+  assert.equal(publicUser(alojamentos).maintenance, true);
+  assert.equal(publicUser(total).maintenance, true);
+  // O que pode pedir ao servidor.
+  for (const p of ['/api/me', '/api/me/password', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test', '/api/alojamentos',
+    '/api/alojamentos/casas/3', '/api/verificacoes', '/api/seguros', '/api/seguros/3/renovacoes', '/ficheiros/seguros/7']) assert.equal(lodgingPath(p), true, p);
+  for (const p of ['/api/tasks', '/api/tasks/list', '/api/houses', '/api/houses/3', '/api/quotes', '/api/suppliers', '/api/spending', '/api/report',
+    '/api/users', '/api/users/3/invite', '/api/frota/overview', '/ficheiros/7', '/ficheiros/frota/7', '/api/alojamentosx', '/api/segurosx',
+    '/api/me/x', '/ficheiros/seguros/x']) assert.equal(lodgingPath(p), false, p);
 });

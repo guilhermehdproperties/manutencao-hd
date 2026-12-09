@@ -16,7 +16,7 @@ import { registerWorker, pushState, enablePush, disablePush, syncSubscription, p
 
 const view = document.getElementById('view');
 const state = {
-  me: null, isAdmin: false, full: false, lodging: false, area: null, route: { name: 'calendario' },
+  me: null, isAdmin: false, full: false, lodging: false, maintenance: true, area: null, route: { name: 'calendario' },
   month: null, selected: null, person: null,
   monthTasks: [], list: [], quotes: [], houses: [], house: null, people: [], report: null,
   suppliers: [], supplier: null, spending: null,
@@ -33,8 +33,12 @@ const NAV_OF = {
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
 };
-// Acesso de que cada área precisa: a frota só o acesso total; os alojamentos, o acesso total ou o acesso aos alojamentos.
-const accessFor = name => (name.startsWith('frota') ? 'full' : name.startsWith('alojamentos') ? 'lodging' : null);
+// Acesso de que cada página precisa: a frota só o acesso total; os alojamentos, o acesso total ou o acesso aos alojamentos;
+// a conta, nenhum; as outras são da manutenção, que a conta só dos alojamentos não tem.
+const accessFor = name => (name.startsWith('frota') ? 'full' : name.startsWith('alojamentos') ? 'lodging' : ['conta', 'boas-vindas'].includes(name) ? null : 'maintenance');
+// Página de entrada: a da primeira área da conta (o calendário ou, na conta só dos alojamentos, o painel dos alojamentos).
+const homeArea = () => areasFor(state)[0] || 'manutencao';
+const home = () => AREAS[homeArea()].home;
 
 function parseRoute() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -64,6 +68,7 @@ async function loadMe() {
   state.isAdmin = state.me.user.role === 'admin';
   state.full = Boolean(state.me.user.full_access);
   state.lodging = Boolean(state.me.user.lodging);
+  state.maintenance = state.me.user.maintenance !== false;
   state.loadedAt = Date.now();
 }
 
@@ -93,7 +98,7 @@ function draw() {
     casas: renderHouses, casa: renderHouse, pessoas: renderPeople, conta: s => renderAccount(s), 'boas-vindas': s => renderAccount(s, true), relatorio: renderReport,
   }[r.name](state);
   view.innerHTML = String(out);
-  drawChrome(areaOf(r.name, state.area || 'manutencao'));
+  drawChrome(areaOf(r.name, state.area || homeArea()));
   updateBell();
   const nav = NAV_OF[r.name] || r.name;
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
@@ -129,12 +134,14 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
   // Ainda a arrancar (sem se saber quem entrou): o arranque abre depois a página do endereço atual.
   if (!state.me) return;
   const next = parseRoute();
-  if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = 'calendario'; return; }
-  // A frota é só para quem tem acesso total, e os alojamentos também para quem tem acesso a eles (e marca lá as verificações).
-  const need = accessFor(next.name);
-  if (need && !state[need]) { location.hash = 'calendario'; return; }
+  // Quem tem acesso aos alojamentos marca lá as verificações: as da manutenção levam para lá.
   const fullHash = state.lodging && fullRouteOf(next);
   if (fullHash) { history.replaceState(null, '', `#${fullHash}`); return show({ keepScroll, noLoad }); }
+  if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = home(); return; }
+  // A frota é só para quem tem acesso total, os alojamentos também para quem tem acesso a eles, e a manutenção para todos
+  // menos a conta só dos alojamentos.
+  const need = accessFor(next.name);
+  if (need && !state[need]) { location.hash = home(); return; }
   // Filtros e separadores dentro da página: só se volta a desenhar, sem pedir os dados outra vez.
   if (noLoad && next.name === state.route.name && next.id === state.route.id) { draw(); return; }
   const changed = next.name !== state.route.name || next.id !== state.route.id;
@@ -164,7 +171,7 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
     if (quote) openQuoteDetail(state, quote, after);
   } catch (err) {
     if (seq !== showSeq) return;
-    view.innerHTML = String(html`<div class="empty-big" style="margin-top:24px">${icon('alert')}<h2>Não foi possível abrir esta página</h2><p>${err.message}</p><a class="btn btn-ghost" href="#calendario">Voltar ao calendário</a></div>`);
+    view.innerHTML = String(html`<div class="empty-big" style="margin-top:24px">${icon('alert')}<h2>Não foi possível abrir esta página</h2><p>${err.message}</p><a class="btn btn-ghost" href="#${home()}">${state.maintenance ? 'Voltar ao calendário' : 'Voltar ao painel'}</a></div>`);
   } finally {
     if (seq === showSeq) view.style.opacity = '';
   }
