@@ -1,5 +1,5 @@
 // Avisos de renovação dos seguros, numa base de dados de teste: a que horas e em que dias saem, sem repetições,
-// só para quem tem acesso total, e o que acontece quando o email falha ou ainda não está configurado.
+// só para quem tem acesso aos alojamentos, e o que acontece quando o email falha ou ainda não está configurado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeD1 } from './fake-d1.js';
@@ -13,13 +13,14 @@ const HOOK = 'https://hook.make.test/seguros';
 const env = { DB: fakeD1(), MAKE_WEBHOOK_URL: HOOK, MAKE_KEY: 'chave-de-teste' };
 const db = await openDb(env);
 
-// Pessoas: três com acesso total, a administração só da manutenção, a equipa e uma conta desativada. Cada uma com um telemóvel.
+// Pessoas: três com acesso total, uma da equipa com acesso aos alojamentos, a administração só da manutenção, a equipa
+// e uma conta desativada. Cada uma com um telemóvel.
 const phones = new Map(); // endereço das notificações → pessoa e chaves do telemóvel
-for (const [name, role, full, active] of [
-  ['guilherme', 'admin', 1, 1], ['elton', 'admin', 1, 1], ['tania', 'admin', 1, 1],
+for (const [name, role, full, active, lodging = 0] of [
+  ['guilherme', 'admin', 1, 1], ['elton', 'admin', 1, 1], ['tania', 'admin', 1, 1], ['diana', 'equipa', 0, 1, 1],
   ['isabel', 'admin', 0, 1], ['alex', 'equipa', 0, 1], ['antiga', 'admin', 1, 0],
 ]) {
-  const uid = await db.insert('users', { name, username: name, role, full_access: full, active });
+  const uid = await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging, active });
   const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const auth = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const endpoint = `https://fcm.googleapis.com/fcm/send/${name}`;
@@ -79,9 +80,9 @@ test('antes das 8h não sai nada', async () => {
   assert.equal(mails.length + pushes.length, 0);
 });
 
-test('às 8h sai um só email com as apólices que precisam de atenção e uma notificação para quem tem acesso total', async () => {
+test('às 8h sai um só email com as apólices que precisam de atenção e uma notificação para quem tem acesso aos alojamentos', async () => {
   const { r, mails, pushes } = await check('2026-12-04T08:05:00Z');
-  assert.deepEqual(r, { sent: 2, failed: 0, pushed: 3 });
+  assert.deepEqual(r, { sent: 2, failed: 0, pushed: 4 });
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, 'info@hdproperties.pt');
   assert.equal(mails[0].key, 'chave-de-teste');
@@ -89,7 +90,7 @@ test('às 8h sai um só email com as apólices que precisam de atenção e uma n
   assert.match(mails[0].html, /Casa da Serra/);
   assert.match(mails[0].html, /Casa do Mar/);
   assert.doesNotMatch(mails[0].html, /Casa Velha/);
-  assert.deepEqual(pushes.map(p => phones.get(p.url).name).sort(), ['elton', 'guilherme', 'tania']);
+  assert.deepEqual(pushes.map(p => phones.get(p.url).name).sort(), ['diana', 'elton', 'guilherme', 'tania']);
   const { keys, auth } = phones.get(pushes[0].url);
   const msg = JSON.parse(await decryptPayload(pushes[0].body, keys, auth));
   assert.equal(msg.title, 'Seguros: 2 apólices precisam de atenção');
@@ -111,7 +112,7 @@ test('3 dias antes e, depois do fim, uma vez por semana até a renovação ser r
     for (const hour of ['07:05', '08:05', '15:05']) {
       const { mails, pushes } = await check(`${day}T${hour}:00Z`);
       for (const m of mails) got.push(`${day} ${hour} ${m.subject}`);
-      assert.equal(pushes.length, mails.length ? 3 : 0, `${day} ${hour}`);
+      assert.equal(pushes.length, mails.length ? 4 : 0, `${day} ${hour}`);
     }
   }
   assert.deepEqual(got, [
@@ -133,7 +134,7 @@ test('um email que falha volta a ser tentado de hora a hora, no máximo 5 vezes 
   const p6 = await policy(nova, { start_date: '2026-02-11', end_date: '2027-02-10' });
   make = { status: 500, text: 'erro no cenário' };
   let c = await check('2027-01-26T08:05:00Z'); // 15 dias antes
-  assert.deepEqual(c.r, { sent: 0, failed: 1, pushed: 3 });
+  assert.deepEqual(c.r, { sent: 0, failed: 1, pushed: 4 });
   const row = await db.first(`SELECT status, detail FROM insurance_log WHERE policy_id = ? AND channel = 'email'`, p6);
   assert.deepEqual(row, { status: 'erro', detail: 'O Make não confirmou o envio (500: erro no cenário).' });
   for (const hour of ['09', '10', '11', '12']) {
@@ -158,7 +159,7 @@ test('sem o envio de email configurado sai só a notificação; o email sai quan
   delete env.MAKE_KEY;
   await policy(serra, { start_date: '2026-02-20', end_date: '2027-02-19' });
   let c = await check('2027-02-04T08:05:00Z'); // 15 dias antes
-  assert.deepEqual(c.r, { sent: 0, failed: 0, pushed: 3 });
+  assert.deepEqual(c.r, { sent: 0, failed: 0, pushed: 4 });
   assert.equal(c.mails.length, 0);
   Object.assign(env, { MAKE_WEBHOOK_URL: saved.url, MAKE_KEY: saved.key });
   c = await check('2027-02-04T09:05:00Z');

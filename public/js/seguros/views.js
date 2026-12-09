@@ -415,7 +415,7 @@ export function renderSettings(sd) {
         <dt>Antes do fim</dt><dd>15 e 3 dias antes do fim de cada apólice</dd>
         <dt>Depois do fim</dt><dd>Uma vez por semana, até a renovação ser registada</dd>
         <dt>Hora</dt><dd>A partir das 8h, numa só mensagem com todas as apólices desse dia</dd>
-        <dt>No telemóvel</dt><dd>Para quem tem acesso total, nos aparelhos com as notificações ativas (em Conta)</dd>
+        <dt>No telemóvel</dt><dd>Para quem tem acesso aos alojamentos, nos aparelhos com as notificações ativas (em Conta)</dd>
       </dl></div>
     </section>
   </div>

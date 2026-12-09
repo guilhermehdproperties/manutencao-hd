@@ -1,14 +1,15 @@
 // Áreas da aplicação (Manutenção, Frota e Alojamentos), os separadores de cada área e o botão principal do topo.
-// A frota e os alojamentos só aparecem a quem tem acesso total; a manutenção é de toda a gente.
+// A manutenção é de toda a gente; a frota só aparece a quem tem acesso total e os alojamentos a quem tem acesso total
+// ou o acesso aos alojamentos (`needs`: a marca da conta, em `state`, de que a área precisa).
 import { html, icon } from './core.js';
 
 export const AREAS = {
   manutencao: { label: 'Manutenção', icon: 'wrench', home: 'calendario' },
-  frota: { label: 'Frota', icon: 'car', home: 'frota', full: true },
-  alojamentos: { label: 'Alojamentos', icon: 'key', home: 'alojamentos', full: true },
+  frota: { label: 'Frota', icon: 'car', home: 'frota', needs: 'full' },
+  alojamentos: { label: 'Alojamentos', icon: 'key', home: 'alojamentos', needs: 'lodging' },
 };
 
-// [rota, endereço, ícone, nome, opções]. admin: só administração; team: só sem acesso total (quem o tem usa os alojamentos);
+// [rota, endereço, ícone, nome, opções]. admin: só administração; team: só sem acesso aos alojamentos (quem o tem usa os alojamentos);
 // tab: false fica fora da barra do telemóvel (no máximo 5).
 const NAVS = {
   manutencao: [
@@ -38,7 +39,7 @@ const NAVS = {
   ],
 };
 
-export const areasFor = s => Object.keys(AREAS).filter(a => !AREAS[a].full || s.full);
+export const areasFor = s => Object.keys(AREAS).filter(a => !AREAS[a].needs || s[AREAS[a].needs]);
 
 // Área de uma página. A conta fica na área onde se estava.
 export function areaOf(routeName, current = 'manutencao') {
@@ -53,7 +54,7 @@ export function areaTabs(s, area) {
 }
 
 export function navLinks(s, area, tabbar = false) {
-  const items = NAVS[area].filter(([, , , , o = {}]) => (!o.admin || s.isAdmin) && (!o.team || !s.full) && (!tabbar || o.tab !== false));
+  const items = NAVS[area].filter(([, , , , o = {}]) => (!o.admin || s.isAdmin) && (!o.team || !s.lodging) && (!tabbar || o.tab !== false));
   return html`${items.map(([name, hash, ico, label]) => tabbar
     ? html`<a href="#${hash}" data-nav="${name}">${icon(ico)}${label}</a>`
     : html`<a class="navlink" href="#${hash}" data-nav="${name}">${icon(ico, 'ico sm')}${label}</a>`)}`;

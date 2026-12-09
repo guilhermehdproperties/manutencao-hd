@@ -271,17 +271,19 @@ export function openHouseForm(s, house, after) {
 
 export function openPersonForm(s, p, after) {
   const colors = Object.entries(COLOR_NAMES);
+  const access = p ? (p.full_access ? 'total' : p.role) : 'equipa';
   const m = openModal(html`${modalHead(p ? `Editar ${firstName(p.name)}` : 'Nova pessoa', p ? html`Utilizador <code>${p.username}</code>` : 'Depois de criar a conta, envia o link à pessoa para ela escolher a palavra-passe.')}
     <form class="modal-b" id="personForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
         ${field('Nome', 'name', { value: p?.name, full: true, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Jorge Silva' })}
         ${p ? '' : field('Nome de utilizador (opcional)', 'username', { full: true, attrs: 'maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"', hint: 'Se ficar vazio, usa o primeiro nome (por exemplo, "jorge"). Não se pode mudar depois.' })}
-        ${field('Tipo de conta', 'access', { value: p ? (p.full_access ? 'total' : p.role) : 'equipa', full: true, options: [
+        ${field('Tipo de conta', 'access', { value: access, full: true, options: [
           ['equipa', 'Equipa: vê e conclui as suas tarefas'],
           ['admin', 'Administração da manutenção: vê e gere a manutenção'],
-          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota e os seguros']] : []),
+          ...(s.full ? [['total', 'Acesso total: tudo, incluindo a frota e os alojamentos']] : []),
         ] })}
+        ${s.full ? html`<label class="field full" id="pLodging" style="display:flex;gap:10px;align-items:center;font-size:14px" ${access === 'total' ? 'hidden' : ''}><input type="checkbox" name="lodging" value="1" ${p?.lodging && !p.full_access ? 'checked' : ''} style="width:18px;height:18px"> Também os alojamentos: conformidade das casas e seguros, com os custos (sem a frota)</label>` : ''}
         ${field('Cor no calendário', 'color', { value: p?.color || '', options: [['', 'Automática'], ...colors] })}
         ${p ? html`<label class="field full" style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" name="active" value="1" ${p.active ? 'checked' : ''} style="width:18px;height:18px"> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}
       </div>
@@ -291,16 +293,21 @@ export function openPersonForm(s, p, after) {
       <button class="btn btn-primary" type="button" id="pSave">${icon('check', 'ico sm')}${p ? 'Guardar' : 'Criar conta'}</button>
     </div>`, { submit: () => save() });
   const btn = m.querySelector('#pSave');
+  // O acesso total já inclui os alojamentos: a opção só aparece para a equipa e a administração da manutenção.
+  const lodgingBox = m.querySelector('#pLodging');
+  if (lodgingBox) m.querySelector('[name="access"]').addEventListener('change', e => { lodgingBox.hidden = e.target.value === 'total'; });
   async function save() {
     try {
       const d = readForm(m.querySelector('#personForm'));
       if (!d.name) throw new Error('Escreva o nome.');
+      // Só quem tem acesso total vê (e muda) a opção dos alojamentos; sem ela, o servidor deixa como estava.
+      const lodging = lodgingBox ? { lodging: d.access !== 'total' && d.lodging === '1' } : {};
       await busy(btn, async () => {
         if (p) {
-          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, access: d.access, color: d.color || p.color, active: d.active === '1' } });
+          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, access: d.access, color: d.color || p.color, active: d.active === '1', ...lodging } });
           closeModal(); toast('Pessoa guardada.'); after({});
         } else {
-          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, access: d.access, color: d.color || undefined } });
+          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, access: d.access, color: d.color || undefined, ...lodging } });
           after({});
           openInviteModal({ name: d.name, username: r.username, invite_url: r.invite_url });
         }

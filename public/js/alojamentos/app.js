@@ -1,4 +1,4 @@
-// Alojamentos (só com acesso total): #alojamentos (painel), #alojamentos/casas, #alojamentos/casa-3 (ficha),
+// Alojamentos (com acesso total ou aos alojamentos): #alojamentos (painel), #alojamentos/casas, #alojamentos/casa-3 (ficha),
 // #alojamentos/verificar e #alojamentos/verificar/extintor. Os seguros (#alojamentos/seguros, …/apolices, …/apolice-3,
 // …/custos, …/definicoes) estão em seguros/app.js. Verificações da manutenção (equipa e administração da manutenção):
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
@@ -59,7 +59,7 @@ export function parseLodgingRoute(h) {
   return null;
 }
 
-// Quem tem acesso total usa a área Alojamentos: as verificações da manutenção levam para lá.
+// Quem tem acesso aos alojamentos usa a área Alojamentos: as verificações da manutenção levam para lá.
 export const fullRouteOf = r => (r.name.startsWith('verificacoes') ? `alojamentos/verificar${r.id ? `/${r.id}` : ''}` : null);
 
 /* ---------- dados e páginas ---------- */

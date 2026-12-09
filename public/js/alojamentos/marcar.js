@@ -1,6 +1,6 @@
 // Alojamentos: marcar os itens das casas. Lista dos itens com o progresso, página de um item (várias casas, com
 // filtros e escolha de várias de uma vez), linhas da ficha de uma casa e janelas da marca e da nota.
-// Usado na área Alojamentos (acesso total) e nas Verificações da manutenção (equipa e administração da manutenção).
+// Usado na área Alojamentos (acesso total ou aos alojamentos) e nas Verificações da manutenção (as outras contas).
 import { html, raw, icon, norm, highlight, openModal, modalHead, field } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { ITEMS, ITEM, GROUPS, STATUS, itemProgress, itemsFor, problemText } from './regras.js';
@@ -31,7 +31,7 @@ export function renderItems(c) {
   </div>
   ${c.full ? '' : html`<div class="notice info">${icon('home', 'ico sm')}<span>Para marcar tudo de uma só casa, abra a casa (em Casas): a lista está lá.</span></div>`}
   ${groups.map(g => html`<section class="card v-group">
-    <div class="card-h"><h2>${GROUPS[g]}</h2><span class="meta">${g === 'doc' ? 'Só com acesso total' : 'A equipa também vê e marca'}</span></div>
+    <div class="card-h"><h2>${GROUPS[g]}</h2><span class="meta">${g === 'doc' ? 'Só com acesso aos alojamentos' : 'A equipa também vê e marca'}</span></div>
     <div class="vitems">${ITEMS.filter(i => i.group === g).map(it => itemCard(c, it))}</div>
   </section>`)}`;
 }

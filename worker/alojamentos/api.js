@@ -1,9 +1,9 @@
 // Alojamentos: verificação de cada casa, número de registo AL e notas do alojamento.
-// Quem tem acesso total vê e marca tudo (área Alojamentos); a equipa e a administração da manutenção veem e marcam
-// só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
+// Quem tem acesso aos alojamentos (o acesso total, ou dado à parte) vê e marca tudo (área Alojamentos); as outras contas
+// da equipa e da administração da manutenção veem e marcam só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
 // public/js/alojamentos/regras.js.
 import { json, body, bad, notFound, forbidden } from '../http.js';
-import { hasFull, mustFull } from '../roles.js';
+import { hasLodging, mustLodging } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
 import { ITEM, TEAM_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
@@ -41,7 +41,7 @@ const logRows = (db, rows) => insertMany(db, 'INSERT INTO house_check_log (house
 export async function saveChecks(db, user, b) {
   const item = ITEM[b?.item];
   if (!item) throw bad('Escolha o que verificar.');
-  if (!canMark(hasFull(user), item.key)) throw forbidden('Só uma conta com acesso total pode marcar a documentação.');
+  if (!canMark(hasLodging(user), item.key)) throw forbidden('Só uma conta com acesso aos alojamentos pode marcar a documentação.');
   const ids = [...new Set((Array.isArray(b.houses) ? b.houses : []).map(id))];
   if (!ids.length) throw bad('Escolha pelo menos uma casa.');
   if (ids.length > MAX_HOUSES) throw bad(`Escolha no máximo ${MAX_HOUSES} casas de cada vez.`);
@@ -95,7 +95,7 @@ export function registerLodging(api) {
   // Tudo o que as páginas dos alojamentos precisam: casas, verificações, apólices (com o número de documentos),
   // renovações, últimas mudanças e nomes das pessoas. As páginas dos seguros usam os mesmos dados.
   api.get('/api/alojamentos', async ({ db, env, ctx, url, user }) => {
-    mustFull(user);
+    mustLodging(user);
     const [houses, checks, policies, renewals, recent, users, s] = await Promise.all([
       db.all('SELECT id, name, zone, address, active, al_number, al_notes FROM houses'),
       db.all('SELECT house_id, item, status, note FROM house_checks'),
@@ -112,7 +112,7 @@ export function registerLodging(api) {
 
   // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção.
   api.get('/api/alojamentos/casas/:id', async ({ db, user, params }) => {
-    mustFull(user);
+    mustLodging(user);
     const h = await houseOr404(db, params.id);
     const [log, maintenance] = await Promise.all([
       db.all(`SELECT l.id, l.item, l.kind, l.from_value, l.to_value, l.batch, l.created_at, u.name AS user_name
@@ -125,7 +125,7 @@ export function registerLodging(api) {
 
   // Número de registo AL e notas do alojamento.
   api.put('/api/alojamentos/casas/:id', async ({ db, req, user, params }) => {
-    mustFull(user);
+    mustLodging(user);
     const h = await houseOr404(db, params.id);
     const b = await body(req);
     const row = { al_number: cleanAlNumber(b.al_number), al_notes: str(b.al_notes, 2000) };

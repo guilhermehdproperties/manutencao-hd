@@ -60,7 +60,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .icon-btn:hover{border-color:var(--line-2);color:var(--ink)}
 .badge{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--crit);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid var(--surface)}
 
-/* Áreas (só para quem tem acesso total): faixa por cima da barra no computador; seletor dentro da barra no telemóvel */
+/* Áreas (para quem tem mais do que a manutenção): faixa por cima da barra no computador; seletor dentro da barra no telemóvel */
 .areabar,.area-tabs.compact{display:none}
 body.has-areas .areabar{display:block;background:var(--sand);border-bottom:1px solid var(--line)}
 .topbar .areabar .wrap{height:44px;gap:8px}

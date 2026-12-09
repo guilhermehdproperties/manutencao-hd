@@ -1,4 +1,4 @@
-// Seguros AL: avisos de renovação por email (pelo cenário do Make, como a frota) e no telemóvel (a quem tem acesso total).
+// Seguros AL: avisos de renovação por email (pelo cenário do Make, como a frota) e no telemóvel (a quem tem acesso aos alojamentos).
 // Em cada verificação sai no máximo um email e uma notificação por pessoa, com todas as apólices que precisam de atenção.
 import { todayLisbon, hourLisbon, fmtDate } from '../../public/js/dates.js';
 import { dueNotices, noticeKey, noticeText, policyName } from '../../public/js/seguros/regras.js';
@@ -125,9 +125,9 @@ export async function insuranceReminders(db, env, { now = new Date() } = {}) {
   const byPush = due.filter(n => !pushDone.has(n.key));
   if (byPush.length) {
     // Regista primeiro, para nunca repetir a notificação mesmo que a verificação seguinte comece antes de esta acabar.
-    await db.batch(byPush.map(n => logStmt(db, n, 'telemovel', 'enviado', 'a quem tem acesso total')));
+    await db.batch(byPush.map(n => logStmt(db, n, 'telemovel', 'enviado', 'a quem tem acesso aos alojamentos')));
     const payload = noticePush(byPush);
-    for (const u of await db.all(`SELECT id FROM users WHERE role = 'admin' AND full_access = 1 AND active = 1`)) {
+    for (const u of await db.all(`SELECT id FROM users WHERE active = 1 AND ((role = 'admin' AND full_access = 1) OR lodging_access = 1)`)) {
       out.pushed += (await notifyUser(db, env, u.id, payload)).sent;
     }
   }

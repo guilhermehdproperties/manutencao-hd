@@ -1,4 +1,4 @@
-// Alojamentos (acesso total): painel, casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
+// Alojamentos (acesso total ou aos alojamentos): painel, casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
 import { html, raw, icon, plural, norm, highlight, fmtDate } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { diffDays, todayLisbon } from '../dates.js';
@@ -386,7 +386,7 @@ export function renderRecord(d, hd) {
   <div class="two">
     <div class="stack">
       <section class="card">
-        <div class="card-h"><h2>Documentação</h2><span class="meta">Só com acesso total</span></div>
+        <div class="card-h"><h2>Documentação</h2><span class="meta">Só com acesso aos alojamentos</span></div>
         <div class="crows">
           ${checkRow(r.h, ITEM.registo_al, r.checks.get('registo_al'), {
             sub: r.h.al_number ? `Nº ${r.h.al_number}` : 'Sem número de registo',

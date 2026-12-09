@@ -1,7 +1,7 @@
 // Seguros AL (só com acesso total): apólices de cada casa, renovações, documentos e definições dos avisos.
 // O estado de cada casa e os custos por ano calculam-se no browser, com public/js/seguros/regras.js.
 import { json, body, bad, notFound } from '../http.js';
-import { mustFull } from '../roles.js';
+import { mustLodging } from '../roles.js';
 import { str, required, num, date, oneOf, id } from '../validate.js';
 import { emails } from '../fleet/validate.js';
 import { todayLisbon, addDays } from '../../public/js/dates.js';
@@ -66,7 +66,7 @@ async function houseOf(db, hid) {
 }
 
 export function registerInsurance(api) {
-  const full = fn => ctx => { mustFull(ctx.user); return fn(ctx); };
+  const full = fn => ctx => { mustLodging(ctx.user); return fn(ctx); };
   const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
 
   // As casas, as apólices e as renovações para as páginas vêm de /api/alojamentos (worker/alojamentos/api.js).

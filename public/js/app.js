@@ -5,7 +5,7 @@ import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
 import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport, installGuide } from './views.js';
 import { emptyHouseFilter, compareText } from './houses.js';
-import { AREAS, areaOf, areaTabs, navLinks, topActions } from './areas.js';
+import { AREAS, areaOf, areaTabs, areasFor, navLinks, topActions } from './areas.js';
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
 import { insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
@@ -16,7 +16,7 @@ import { registerWorker, pushState, enablePush, disablePush, syncSubscription, p
 
 const view = document.getElementById('view');
 const state = {
-  me: null, isAdmin: false, full: false, area: null, route: { name: 'calendario' },
+  me: null, isAdmin: false, full: false, lodging: false, area: null, route: { name: 'calendario' },
   month: null, selected: null, person: null,
   monthTasks: [], list: [], quotes: [], houses: [], house: null, people: [], report: null,
   suppliers: [], supplier: null, spending: null,
@@ -33,8 +33,8 @@ const NAV_OF = {
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
 };
-// Áreas só para quem tem acesso total.
-const isFull = name => name.startsWith('frota') || name.startsWith('alojamentos');
+// Acesso de que cada área precisa: a frota só o acesso total; os alojamentos, o acesso total ou o acesso aos alojamentos.
+const accessFor = name => (name.startsWith('frota') ? 'full' : name.startsWith('alojamentos') ? 'lodging' : null);
 
 function parseRoute() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -63,6 +63,7 @@ async function loadMe() {
   state.me.users.sort(byPerson);
   state.isAdmin = state.me.user.role === 'admin';
   state.full = Boolean(state.me.user.full_access);
+  state.lodging = Boolean(state.me.user.lodging);
   state.loadedAt = Date.now();
 }
 
@@ -107,9 +108,11 @@ function draw() {
 function drawChrome(area) {
   if (area === state.area) return;
   state.area = area;
-  document.body.classList.toggle('has-areas', state.full);
+  // Os separadores das áreas só aparecem a quem tem mais do que a manutenção.
+  const many = areasFor(state).length > 1;
+  document.body.classList.toggle('has-areas', many);
   document.body.dataset.area = area;
-  document.querySelectorAll('[data-areas]').forEach(el => { el.innerHTML = state.full ? String(areaTabs(state, area)) : ''; });
+  document.querySelectorAll('[data-areas]').forEach(el => { el.innerHTML = many ? String(areaTabs(state, area)) : ''; });
   document.getElementById('areaName').textContent = AREAS[area].label;
   document.getElementById('brand').setAttribute('href', `#${AREAS[area].home}`);
   document.getElementById('nav').innerHTML = String(navLinks(state, area));
@@ -127,9 +130,10 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
   if (!state.me) return;
   const next = parseRoute();
   if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = 'calendario'; return; }
-  // A frota e os alojamentos são só para quem tem acesso total; quem o tem marca as verificações nos alojamentos.
-  if (isFull(next.name) && !state.full) { location.hash = 'calendario'; return; }
-  const fullHash = state.full && fullRouteOf(next);
+  // A frota é só para quem tem acesso total, e os alojamentos também para quem tem acesso a eles (e marca lá as verificações).
+  const need = accessFor(next.name);
+  if (need && !state[need]) { location.hash = 'calendario'; return; }
+  const fullHash = state.lodging && fullRouteOf(next);
   if (fullHash) { history.replaceState(null, '', `#${fullHash}`); return show({ keepScroll, noLoad }); }
   // Filtros e separadores dentro da página: só se volta a desenhar, sem pedir os dados outra vez.
   if (noLoad && next.name === state.route.name && next.id === state.route.id) { draw(); return; }

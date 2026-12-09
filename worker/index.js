@@ -6,14 +6,14 @@ import { currentUser, sessionCookie, clearCookie, sessionSecret, keyMatches, has
 import { morningReminders, monthlyReportNotice, pedidoReminders } from './notify.js';
 import { reportSummary } from './api-report.js';
 import { id } from './validate.js';
-import { hasFull } from './roles.js';
+import { hasFull, hasLodging } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
 import { insuranceReminders } from './seguros/avisos.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
-// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files)
-// e documentos dos seguros (insurance_files).
+// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files);
+// para quem tem acesso aos alojamentos, documentos dos seguros (insurance_files).
 async function serveFile(db, env, fileId, url, table = 'files') {
   const f = await db.getRow(table, fileId);
   const data = f && await env.FILES.get(f.stored, { type: 'stream' });
@@ -96,7 +96,7 @@ async function handle(req, env, ctx) {
   }
   const insuranceFile = path.match(/^\/ficheiros\/seguros\/(\d+)$/);
   if (insuranceFile && req.method === 'GET') {
-    if (!hasFull(user)) return new Response('Sem acesso.', { status: 403 });
+    if (!hasLodging(user)) return new Response('Sem acesso.', { status: 403 });
     return serveFile(db, env, id(insuranceFile[1]), url, 'insurance_files');
   }
   const route = api.match(req.method, path);

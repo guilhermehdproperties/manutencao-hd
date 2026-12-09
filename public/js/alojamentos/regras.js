@@ -19,7 +19,7 @@ export const UNKNOWN = { label: 'Por verificar', cls: 'none', ico: 'circle' };
 const MANUAL = Object.keys(STATUS);
 
 /**
- * Itens pela ordem do Excel de conformidade. A documentação só a vê e marca quem tem acesso total;
+ * Itens pela ordem do Excel de conformidade. A documentação só a vê e marca quem tem acesso aos alojamentos;
  * o que está na casa vê-o e marca-o toda a gente (equipa incluída). `urgent`: em falta ou a corrigir deixa a casa urgente.
  * O seguro não se marca como os outros: o estado vem das apólices; sem apólice, só se pode marcar "em falta".
  */
@@ -45,7 +45,7 @@ export const ITEMS = [
 export const ITEM = Object.fromEntries(ITEMS.map(it => [it.key, it]));
 export const TEAM_ITEMS = ITEMS.filter(it => it.group === 'casa').map(it => it.key);
 
-// Itens que cada pessoa vê: o acesso total vê tudo; a equipa e a administração da manutenção só o que está na casa.
+// Itens que cada pessoa vê: com acesso aos alojamentos (ou total), tudo; as outras contas, só o que está na casa.
 export const itemsFor = full => (full ? ITEMS : ITEMS.filter(it => it.group === 'casa'));
 export const canMark = (full, key) => Boolean(ITEM[key]) && (full || ITEM[key].group === 'casa');
 

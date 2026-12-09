@@ -4,7 +4,7 @@ import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
-import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, accessOf, publicUser } from './roles.js';
+import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, hasLodging, accessOf, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
 import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
@@ -65,16 +65,21 @@ api.get('/api/users', async ({ db, user }) => {
   })) });
 });
 
-// Só quem tem acesso total altera (ou envia links de palavra-passe a) contas com acesso total.
-const canEdit = (actor, u) => hasFull(actor) || !hasFull(u);
+// Só quem tem acesso total altera (ou envia links de palavra-passe a) contas com acesso total ou com os alojamentos.
+const canEdit = (actor, u) => hasFull(actor) || !hasLodging(u);
 const FULL_ONLY = 'Só uma conta com acesso total pode alterar esta conta.';
 
-// Tipo de conta pedido: "access" (equipa, admin, total) ou, nos ecrãs antigos, "role" (mantém o acesso total que houver).
+// Tipo de conta pedido: "access" (equipa, admin, total) ou, nos ecrãs antigos, "role" (mantém o acesso total que houver);
+// e "lodging" (também os alojamentos, para a equipa e a administração da manutenção; se não vier, fica como estava).
+// Só o acesso total dá o acesso total ou os alojamentos.
 function accessInput(actor, b, current = null) {
   const access = 'access' in b ? oneOf(b.access, ACCESS, current ? accessOf(current) : 'equipa', 'tipo de conta')
     : oneOf(b.role, ROLES, current?.role ?? 'equipa', 'tipo de conta') === 'admin' ? (current && hasFull(current) ? 'total' : 'admin') : 'equipa';
   if (access === 'total' && !(current && hasFull(current))) mustFull(actor, 'Só uma conta com acesso total pode dar acesso total.');
-  return { role: access === 'equipa' ? 'equipa' : 'admin', full_access: access === 'total' ? 1 : 0 };
+  const had = Boolean(current?.lodging_access) && !hasFull(current);
+  const lodging = access !== 'total' && ('lodging' in b ? b.lodging === true : had);
+  if (lodging && !had) mustFull(actor, 'Só uma conta com acesso total pode dar acesso aos alojamentos.');
+  return { role: access === 'equipa' ? 'equipa' : 'admin', full_access: access === 'total' ? 1 : 0, lodging_access: lodging ? 1 : 0 };
 }
 
 // Nome de utilizador a partir do primeiro nome: "José Silva" passa a "jose".
@@ -84,7 +89,7 @@ api.post('/api/users', async ({ db, req, user, url }) => {
   mustAdmin(user);
   const b = await body(req);
   const name = required(b.name, 'o nome', 80);
-  const { role, full_access } = accessInput(user, b);
+  const { role, full_access, lodging_access } = accessInput(user, b);
   let username = str(b.username, 30)?.toLowerCase();
   if (username) {
     if (!/^[a-z0-9._-]{2,30}$/.test(username)) throw bad('O nome de utilizador só pode ter letras sem acentos, números, pontos e hífens.');
@@ -96,7 +101,7 @@ api.post('/api/users', async ({ db, req, user, url }) => {
   }
   const used = new Set((await db.all('SELECT color FROM users WHERE active = 1')).map(r => r.color));
   const color = oneOf(b.color, COLORS, COLORS.find(c => !used.has(c)) || COLORS[0], 'cor');
-  const uid = await db.insert('users', { name, username, role, full_access, color });
+  const uid = await db.insert('users', { name, username, role, full_access, lodging_access, color });
   return json({ id: uid, username, invite_url: inviteUrl(url, await createInvite(db, uid, user.id)) }, 201);
 });
 

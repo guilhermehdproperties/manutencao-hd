@@ -189,7 +189,7 @@ export function renderHouses(s) {
   return html`<div class="page-head">
     <div><span class="pill">Casas</span><h1>Casas</h1><p class="sub">${sub}</p></div>
     <div class="actions">
-      ${s.full ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
+      ${s.lodging ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
       <button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button>
     </div>
   </div>
@@ -225,12 +225,12 @@ export function renderHouse(s) {
   ${h.active ? houseChecksCard(s, h) : ''}`;
 }
 
-// O que tem de estar na casa (extintor, manta, sinais…): toda a gente vê e marca. Quem tem acesso total abre a ficha do alojamento.
+// O que tem de estar na casa (extintor, manta, sinais…): toda a gente vê e marca. Quem tem acesso aos alojamentos abre a ficha do alojamento.
 function houseChecksCard(s, h) {
   const checks = new Map((s.house.checks || []).map(c => [c.item, c]));
   const done = TEAM_ITEMS.filter(k => checks.get(k)?.status).length;
   return html`<section class="card v-house" style="margin-top:16px">
-    <div class="card-h"><h2>Verificações</h2>${s.full
+    <div class="card-h"><h2>Verificações</h2>${s.lodging
       ? html`<a class="link" href="#alojamentos/casa-${h.id}">Ficha do alojamento${icon('arrow-right', 'ico sm')}</a>`
       : html`<span class="meta">${done} de ${TEAM_ITEMS.length} verificados</span>`}</div>
     ${checkRows(h, checks, TEAM_ITEMS)}
@@ -238,6 +238,10 @@ function houseChecksCard(s, h) {
 }
 
 /* ---------- pessoas (administração) ---------- */
+
+// Acessos de uma pessoa, para a lista e a página da conta.
+const accessNames = u => u.full_access ? ['Acesso total']
+  : [u.role === 'admin' ? 'Administração da manutenção' : null, u.lodging ? 'Acesso aos alojamentos' : null].filter(Boolean);
 
 export function renderPeople(s) {
   const status = u => !u.active ? html`<span class="st mute">Conta desativada</span>`
@@ -249,7 +253,7 @@ export function renderPeople(s) {
   </div>
   <section class="card"><div class="people">${s.people.map(u => html`<div class="person${u.active ? '' : ' off'}">
     ${avatar(u, 'lg')}
-    <div><div class="p-name">${u.name}${u.full_access ? html`<span class="st brand">Acesso total</span>` : u.role === 'admin' ? html`<span class="st brand">Administração da manutenção</span>` : ''}${status(u)}</div>
+    <div><div class="p-name">${u.name}${accessNames(u).map(a => html`<span class="st brand">${a}</span>`)}${status(u)}</div>
       <div class="p-sub"><span>utilizador <code>${u.username}</code></span>
         <span>${u.devices ? plural(u.devices, 'aparelho com notificações', 'aparelhos com notificações') : 'sem notificações'}</span>
         <span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>
@@ -395,7 +399,7 @@ export function renderAccount(s, welcome = false) {
   const u = s.me.user;
   return html`${welcome ? html`<div class="welcome"><h2>Olá, ${firstName(u.name)}!</h2>
     <p>A sua conta está pronta. Para receber as tarefas no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
-  <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${u.full_access ? ' · Acesso total' : u.role === 'admin' ? ' · Administração da manutenção' : ''}</p></div>
+  <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${accessNames(u).map(a => ` · ${a}`).join('')}</p></div>
     <div class="actions"><button class="btn btn-ghost" type="button" data-action="logout">${icon('logout')}Sair</button></div></div>
   <div class="stack">
     ${installCard(s.push || {})}
