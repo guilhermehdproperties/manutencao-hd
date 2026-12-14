@@ -1,5 +1,6 @@
 // Recursos Humanos: avisos das consultas de medicina do trabalho por email (pelo cenário do Make, como a frota e os seguros).
-// Em cada verificação sai no máximo um email, com todos os trabalhadores que precisam de consulta.
+// Em cada verificação sai no máximo um email, com todos os trabalhadores que precisam de consulta e as consultas marcadas
+// por confirmar (as regras estão em public/js/rh/regras.js, dueNotices).
 import { todayLisbon, hourLisbon, fmtDate } from '../../public/js/dates.js';
 import { buildWorkers, dueNotices, noticeKey, noticeText, ageText, KINDS } from '../../public/js/rh/regras.js';
 import { sendMail } from '../fleet/emails.js';
@@ -26,25 +27,37 @@ export const publicHRSettings = s => ({ recipients: s.recipients, email_configur
 /* ---------- conteúdo ---------- */
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const subjectEnd = n => (n.left > 0 ? `consulta até ${fmtDate(n.r.next.date)} (daqui a ${n.left === 1 ? '1 dia' : `${n.left} dias`})`
-  : n.left === 0 ? `consulta até hoje (${fmtDate(n.r.next.date)})`
-  : `consulta em atraso (${fmtDate(n.r.next.date)})`);
+const days = n => (n === 1 ? '1 dia' : `${n} dias`);
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function subjectEnd(n) {
+  if (n.kind === 'falta') return 'consulta em falta (marcar já)';
+  if (n.kind === 'confirmar') return `consulta de ${fmtDate(n.r.pending[0].date)} por confirmar`;
+  const due = fmtDate(n.r.next.date);
+  return n.left > 0 ? `consulta até ${due} (daqui a ${days(n.left)})` : n.left === 0 ? `consulta até hoje (${due})` : `consulta em atraso (${due})`;
+}
 const details = r => [ageText(r.age), r.yearly ? 'consulta todos os anos' : 'consulta de 2 em 2 anos',
   r.last ? `última a ${fmtDate(r.last.date)} (${(KINDS[r.last.kind] || 'consulta').toLowerCase()})` : 'sem consultas registadas'].join(' · ');
 
-// Email com a lista dos trabalhadores que precisam de consulta. `list`: avisos de dueNotices.
+// "3 trabalhadores precisam de consulta · 1 consulta por confirmar" (o que houver).
+function summary(list) {
+  const confirm = list.filter(n => n.kind === 'confirmar').length, need = list.length - confirm;
+  return [need ? `${count(need, 'trabalhador precisa', 'trabalhadores precisam')} de consulta` : '',
+    confirm ? `${count(confirm, 'consulta marcada', 'consultas marcadas')} por confirmar` : ''].filter(Boolean).join(' · ');
+}
+
+// Email com a lista dos trabalhadores que precisam de consulta e das consultas por confirmar. `list`: avisos de dueNotices.
 export function noticeEmail(list, appUrl) {
   const base = (appUrl || '').replace(/\/+$/, '');
   const one = list.length === 1 ? list[0] : null;
   const subject = one
     ? `Medicina do trabalho: ${one.r.w.name} · ${subjectEnd(one)}`
-    : `Medicina do trabalho: ${list.length} trabalhadores precisam de consulta`;
-  const title = one ? `Consulta de medicina do trabalho: ${one.r.w.name}` : `${list.length} trabalhadores precisam de consulta de medicina do trabalho`;
+    : `Medicina do trabalho: ${summary(list)}`;
+  const title = one ? `Consulta de medicina do trabalho: ${one.r.w.name}` : `Medicina do trabalho: ${summary(list)}`;
   const link = base ? `${base}/#rh${one ? `/trabalhador-${one.r.w.id}` : ''}` : '';
   const td = 'padding:10px 0;border-top:1px solid #e4e8ec;vertical-align:top;font-size:14px;line-height:1.45;';
   const rows = list.map(n => `<tr>
     <td style="${td}font-weight:600;width:34%;padding-right:12px;">${esc(n.r.w.name)}</td>
-    <td style="${td}">${esc(noticeText(n.r, n.left))}<br><span style="color:#667085;font-size:13px;">${esc(details(n.r))}</span></td>
+    <td style="${td}">${esc(noticeText(n))}<br><span style="color:#667085;font-size:13px;">${esc(details(n.r))}</span></td>
   </tr>`).join('');
   const html = `<!doctype html><html lang="pt-PT"><body style="margin:0;padding:0;background:#f3f6f8;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f8;padding:24px 12px;font-family:Inter,Segoe UI,Arial,sans-serif;color:#1b2533;">
@@ -58,11 +71,11 @@ export function noticeEmail(list, appUrl) {
 </td></tr>
 <tr><td style="padding:22px 24px 6px;">
   <h1 style="margin:0 0 10px;font-size:20px;line-height:1.35;font-weight:700;color:#1b2533;">${esc(title)}</h1>
-  <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#3d4a5c;">Marque a consulta e, depois de feita, registe-a na aplicação (Recursos Humanos → Registar consultas). Depois da data, enquanto a consulta não for registada, este aviso repete-se uma vez por semana.</p>
+  <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#3d4a5c;">Marque as consultas na aplicação (Recursos Humanos → Painel → Marcar consultas). Depois do dia marcado, diga na aplicação se a consulta foi feita.</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-  ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${one ? 'Abrir o trabalhador' : 'Abrir os Recursos Humanos'}</a></p>` : ''}
+  ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${one ? 'Abrir o trabalhador' : 'Abrir o painel'}</a></p>` : ''}
 </td></tr>
-<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 30 e 7 dias antes da data de cada consulta e, depois da data, uma vez por semana até a consulta ser registada. O destinatário altera-se em Recursos Humanos → Avisos.</td></tr>
+<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 30 e 7 dias antes da data de cada consulta e uma vez por semana enquanto houver consultas em falta, em atraso ou por confirmar. Com a consulta marcada na aplicação, não há avisos até ao dia marcado. O destinatário altera-se em Recursos Humanos → Avisos.</td></tr>
 </table>
 </td></tr></table></body></html>`;
   return { subject, html };
@@ -80,7 +93,7 @@ async function logOf(db, ids) {
 }
 
 const logStmt = (db, n, channel, status, detail) =>
-  db.stmt('INSERT INTO hr_log (worker_id, due_date, step, channel, status, detail) VALUES (?, ?, ?, ?, ?, ?)', [n.r.w.id, n.r.next.date, n.step, channel, status, detail]);
+  db.stmt('INSERT INTO hr_log (worker_id, due_date, step, channel, status, detail) VALUES (?, ?, ?, ?, ?, ?)', [n.r.w.id, n.due, n.step, channel, status, detail]);
 
 // A partir das 8h (Lisboa): envia os avisos que ainda não saíram. Um email que falhe volta a ser tentado na hora seguinte.
 export async function hrReminders(db, env, { now = new Date() } = {}) {

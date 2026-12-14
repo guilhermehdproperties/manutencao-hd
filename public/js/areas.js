@@ -41,7 +41,8 @@ const NAVS = {
     ['conta', 'conta', 'user', 'Conta'],
   ],
   rh: [
-    ['rh', 'rh', 'users', 'Trabalhadores'],
+    ['rh', 'rh', 'dash', 'Painel'],
+    ['rh-trabalhadores', 'rh/trabalhadores', 'users', 'Trabalhadores'],
     ['rh-avisos', 'rh/avisos', 'bell', 'Avisos'],
     ['conta', 'conta', 'user', 'Conta'],
   ],

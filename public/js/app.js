@@ -33,7 +33,7 @@ const NAV_OF = {
   casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos',
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
-  'rh-trabalhador': 'rh',
+  'rh-trabalhador': 'rh-trabalhadores',
 };
 // Acesso de que cada página precisa: a frota e os Recursos Humanos só o acesso total; os alojamentos, o acesso total ou o
 // acesso aos alojamentos; a conta, nenhum; as outras são da manutenção, que a conta só dos alojamentos não tem.
