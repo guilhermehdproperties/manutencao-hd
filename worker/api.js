@@ -14,6 +14,7 @@ import { registerSuppliers } from './api-suppliers.js';
 import { registerFleet } from './fleet/api.js';
 import { registerInsurance } from './seguros/api.js';
 import { registerLodging, houseCreatedLog, houseEditLogs } from './alojamentos/api.js';
+import { registerHR } from './rh/api.js';
 import { houseInput, uniqueHouse } from './houses.js';
 import { TEAM_ITEMS } from '../public/js/alojamentos/regras.js';
 
@@ -251,3 +252,4 @@ registerSuppliers(api);
 registerFleet(api);
 registerInsurance(api);
 registerLodging(api);
+registerHR(api);

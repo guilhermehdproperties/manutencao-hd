@@ -1,5 +1,5 @@
 // Arranque, navegação por endereço (#calendario, #tarefa-3, #orcamento-5, #fornecedor-2, #gastos-2026, #relatorio-2026-10…) e ações dos botões.
-// A frota (#frota…) e os alojamentos (#alojamentos…, com os seguros, e #verificacoes) têm os seus módulos.
+// A frota (#frota…), os alojamentos (#alojamentos…, com os seguros, e #verificacoes) e os Recursos Humanos (#rh…) têm os seus módulos.
 import { api, html, icon, toast, openModal, closeModal, modalOpen, submitModal } from './core.js';
 import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
@@ -9,6 +9,7 @@ import { AREAS, areaOf, areaTabs, areasFor, navLinks, topActions } from './areas
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
 import { insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
+import { isHR, parseHRRoute, loadHR, drawHR, hrTitle, hrActions, hrInput, hrChange, hrSubmit, initHR } from './rh/app.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
@@ -32,10 +33,11 @@ const NAV_OF = {
   casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos',
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
+  'rh-trabalhador': 'rh',
 };
-// Acesso de que cada página precisa: a frota só o acesso total; os alojamentos, o acesso total ou o acesso aos alojamentos;
-// a conta, nenhum; as outras são da manutenção, que a conta só dos alojamentos não tem.
-const accessFor = name => (name.startsWith('frota') ? 'full' : name.startsWith('alojamentos') ? 'lodging' : ['conta', 'boas-vindas'].includes(name) ? null : 'maintenance');
+// Acesso de que cada página precisa: a frota e os Recursos Humanos só o acesso total; os alojamentos, o acesso total ou o
+// acesso aos alojamentos; a conta, nenhum; as outras são da manutenção, que a conta só dos alojamentos não tem.
+const accessFor = name => (name.startsWith('frota') || isHR(name) ? 'full' : name.startsWith('alojamentos') ? 'lodging' : ['conta', 'boas-vindas'].includes(name) ? null : 'maintenance');
 // Página de entrada: a da primeira área da conta (o calendário ou, na conta só dos alojamentos, o painel dos alojamentos).
 const homeArea = () => areasFor(state)[0] || 'manutencao';
 const home = () => AREAS[homeArea()].home;
@@ -45,6 +47,7 @@ function parseRoute() {
   let m;
   if (h.startsWith('frota')) { const r = parseFleetRoute(h); if (r) return r; }
   if (/^(alojamentos|seguros|verificacoes)/.test(h)) { const r = parseLodgingRoute(h); if (r) return r; }
+  if (/^rh(\/|$)/.test(h)) { const r = parseHRRoute(h); if (r) return r; }
   if ((m = h.match(/^tarefa-(\d+)$/))) return { name: 'calendario', task: Number(m[1]) };
   if ((m = h.match(/^orcamento-(\d+)$/))) return { name: 'orcamentos', quote: Number(m[1]) };
   if ((m = h.match(/^casa-(\d+)$/))) return { name: 'casa', id: Number(m[1]) };
@@ -75,6 +78,7 @@ async function loadMe() {
 async function load(route) {
   if (route.name.startsWith('frota')) return loadFleet(route);
   if (isLodging(route.name)) return loadLodging(route);
+  if (isHR(route.name)) return loadHR(route);
   const who = state.isAdmin && state.person ? `&user=${state.person}` : '';
   if (route.name === 'calendario') {
     const weeks = monthWeeks(state.month);
@@ -93,7 +97,7 @@ async function load(route) {
 
 function draw() {
   const r = state.route;
-  const out = r.name.startsWith('frota') ? drawFleet(r) : isLodging(r.name) ? drawLodging(r) : {
+  const out = r.name.startsWith('frota') ? drawFleet(r) : isLodging(r.name) ? drawLodging(r) : isHR(r.name) ? drawHR(r) : {
     calendario: renderCalendar, tarefas: renderTasks, orcamentos: renderQuotes, fornecedores: renderSuppliers, fornecedor: renderSupplier, gastos: renderSpending,
     casas: renderHouses, casa: renderHouse, pessoas: renderPeople, conta: s => renderAccount(s), 'boas-vindas': s => renderAccount(s, true), relatorio: renderReport,
   }[r.name](state);
@@ -104,7 +108,7 @@ function draw() {
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
   // No telemóvel, o relatório fica no separador Tarefas.
   document.querySelectorAll('.tabbar [data-nav="tarefas"]').forEach(a => { if (nav === 'relatorio') a.setAttribute('aria-current', 'page'); });
-  const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
+  const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : isHR(r.name) ? hrTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
   document.body.classList.toggle('report-page', r.name === 'relatorio');
   document.title = `${title} · Gestão HD Properties`;
 }
@@ -117,7 +121,7 @@ function drawChrome(area) {
   const many = areasFor(state).length > 1;
   document.body.classList.toggle('has-areas', many);
   document.body.dataset.area = area;
-  document.querySelectorAll('[data-areas]').forEach(el => { el.innerHTML = many ? String(areaTabs(state, area)) : ''; });
+  document.querySelectorAll('[data-areas]').forEach(el => { el.innerHTML = many ? String(areaTabs(state, area, el.classList.contains('compact'))) : ''; });
   document.getElementById('areaName').textContent = AREAS[area].label;
   document.getElementById('brand').setAttribute('href', `#${AREAS[area].home}`);
   document.getElementById('nav').innerHTML = String(navLinks(state, area));
@@ -340,16 +344,20 @@ const actions = {
   },
 };
 
-// Botões da frota (com o prefixo "f-"), dos seguros ("i-") e dos alojamentos ("a-").
-for (const more of [fleetActions, insuranceActions, lodgingActions]) {
+// Botões da frota (com o prefixo "f-"), dos seguros ("i-"), dos alojamentos ("a-") e dos Recursos Humanos ("h-").
+for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions]) {
   for (const k of Object.keys(more)) if (k in actions) throw new Error(`Ação repetida: ${k}`);
   Object.assign(actions, more);
 }
 initFleet(show);
 initInsurance(show);
+initHR(show);
 initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house, reloadMe: () => loadMe().catch(() => {}) });
 
 document.addEventListener('click', e => {
+  // Menu das áreas (telemóvel): fecha ao escolher uma área ou ao tocar fora dele.
+  const menu = e.target.closest('.area-menu');
+  document.querySelectorAll('.area-menu[open]').forEach(d => { if (d !== menu || e.target.closest('.am-list a')) d.open = false; });
   const closer = e.target.closest('[data-close]');
   // O fundo escuro só fecha a janela quando o toque é mesmo no fundo.
   if (closer && (!closer.matches('.scrim') || e.target === closer)) { e.preventDefault(); closeModal(); return; }
@@ -366,6 +374,7 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.querySelector('.area-menu[open]')) { document.querySelector('.area-menu[open]').open = false; return; }
   if (e.key === 'Escape' && modalOpen()) return closeModal();
   if (fleetKeydown(e)) return;
   if (e.key === 'Enter' && modalOpen() && e.target.matches('.modal-b input:not([type=checkbox]):not([type=file])')) { e.preventDefault(); submitModal(); }
@@ -380,7 +389,7 @@ function redrawHouses() {
 
 // Pesquisas: só se volta a desenhar a lista, para o teclado não fechar no telemóvel.
 document.addEventListener('input', e => {
-  if (fleetInput(e) || insuranceInput(e) || lodgingInput(e)) return;
+  if (fleetInput(e) || insuranceInput(e) || lodgingInput(e) || hrInput(e)) return;
   if (e.target.id === 'quoteSearch') { state.quoteFilter.q = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
   if (e.target.id === 'houseSearch') { state.houseFilter.q = e.target.value; redrawHouses(); }
   if (e.target.id === 'supplierSearch') { state.supplierQuery = e.target.value; document.getElementById('supplierResults').innerHTML = String(supplierCards(state)); }
@@ -410,12 +419,12 @@ document.addEventListener('focusout', e => {
 });
 
 document.addEventListener('change', e => {
-  if (fleetChange(e) || insuranceChange(e) || lodgingChange(e)) return;
+  if (fleetChange(e) || insuranceChange(e) || lodgingChange(e) || hrChange(e)) return;
   if (e.target.id === 'quoteHouse') { state.quoteFilter.house = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
   if (e.target.id === 'houseZone') { state.houseFilter.zone = e.target.value; redrawHouses(); }
 });
 
-document.addEventListener('submit', e => { fleetSubmit(e); insuranceSubmit(e); });
+document.addEventListener('submit', e => { fleetSubmit(e); insuranceSubmit(e); hrSubmit(e); });
 
 window.addEventListener('hashchange', () => { if (modalOpen()) closeModal(); show(); });
 

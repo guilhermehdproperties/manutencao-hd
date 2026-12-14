@@ -1,0 +1,115 @@
+// Recursos Humanos: avisos das consultas de medicina do trabalho por email (pelo cenário do Make, como a frota e os seguros).
+// Em cada verificação sai no máximo um email, com todos os trabalhadores que precisam de consulta.
+import { todayLisbon, hourLisbon, fmtDate } from '../../public/js/dates.js';
+import { buildWorkers, dueNotices, noticeKey, noticeText, ageText, KINDS } from '../../public/js/rh/regras.js';
+import { sendMail } from '../fleet/emails.js';
+import { REMINDER_HOUR } from '../notify.js';
+
+const DEFAULT_TO = 'info@hdproperties.pt';
+const MAX_ERRORS = 5; // tentativas falhadas de email por aviso em 24 horas; depois espera
+const KEYS = ['rh_recipients', 'app_url', 'make_webhook_url', 'make_key'];
+
+// O endereço do cenário do Make e a chave são os da frota (definições ou segredos da Cloudflare); nunca se mostram.
+export async function hrSettings(db, env = {}) {
+  const rows = await db.all(`SELECT key, value FROM settings WHERE key IN (${KEYS.map(() => '?').join(', ')})`, ...KEYS);
+  const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  return {
+    recipients: s.rh_recipients || DEFAULT_TO,
+    app_url: s.app_url || null,
+    make_webhook_url: env.MAKE_WEBHOOK_URL || s.make_webhook_url || null,
+    make_key: env.MAKE_KEY || s.make_key || null,
+  };
+}
+
+export const publicHRSettings = s => ({ recipients: s.recipients, email_configured: Boolean(s.make_webhook_url && s.make_key) });
+
+/* ---------- conteúdo ---------- */
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const subjectEnd = n => (n.left > 0 ? `consulta até ${fmtDate(n.r.next.date)} (daqui a ${n.left === 1 ? '1 dia' : `${n.left} dias`})`
+  : n.left === 0 ? `consulta até hoje (${fmtDate(n.r.next.date)})`
+  : `consulta em atraso (${fmtDate(n.r.next.date)})`);
+const details = r => [ageText(r.age), r.yearly ? 'consulta todos os anos' : 'consulta de 2 em 2 anos',
+  r.last ? `última a ${fmtDate(r.last.date)} (${(KINDS[r.last.kind] || 'consulta').toLowerCase()})` : 'sem consultas registadas'].join(' · ');
+
+// Email com a lista dos trabalhadores que precisam de consulta. `list`: avisos de dueNotices.
+export function noticeEmail(list, appUrl) {
+  const base = (appUrl || '').replace(/\/+$/, '');
+  const one = list.length === 1 ? list[0] : null;
+  const subject = one
+    ? `Medicina do trabalho: ${one.r.w.name} · ${subjectEnd(one)}`
+    : `Medicina do trabalho: ${list.length} trabalhadores precisam de consulta`;
+  const title = one ? `Consulta de medicina do trabalho: ${one.r.w.name}` : `${list.length} trabalhadores precisam de consulta de medicina do trabalho`;
+  const link = base ? `${base}/#rh${one ? `/trabalhador-${one.r.w.id}` : ''}` : '';
+  const td = 'padding:10px 0;border-top:1px solid #e4e8ec;vertical-align:top;font-size:14px;line-height:1.45;';
+  const rows = list.map(n => `<tr>
+    <td style="${td}font-weight:600;width:34%;padding-right:12px;">${esc(n.r.w.name)}</td>
+    <td style="${td}">${esc(noticeText(n.r, n.left))}<br><span style="color:#667085;font-size:13px;">${esc(details(n.r))}</span></td>
+  </tr>`).join('');
+  const html = `<!doctype html><html lang="pt-PT"><body style="margin:0;padding:0;background:#f3f6f8;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f8;padding:24px 12px;font-family:Inter,Segoe UI,Arial,sans-serif;color:#1b2533;">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border:1px solid #e4e8ec;border-radius:14px;">
+<tr><td style="padding:18px 24px;border-bottom:1px solid #e4e8ec;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    <td>${base ? `<img src="${esc(base)}/logo-email.png" alt="HD Properties" height="40" style="display:block;height:40px;width:auto;border:0;">` : '<b>HD Properties</b>'}</td>
+    <td align="right" style="font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#2a8fb8;">Recursos Humanos</td>
+  </tr></table>
+</td></tr>
+<tr><td style="padding:22px 24px 6px;">
+  <h1 style="margin:0 0 10px;font-size:20px;line-height:1.35;font-weight:700;color:#1b2533;">${esc(title)}</h1>
+  <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#3d4a5c;">Marque a consulta e, depois de feita, registe-a na aplicação (Recursos Humanos → Registar consultas). Depois da data, enquanto a consulta não for registada, este aviso repete-se uma vez por semana.</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
+  ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${one ? 'Abrir o trabalhador' : 'Abrir os Recursos Humanos'}</a></p>` : ''}
+</td></tr>
+<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 30 e 7 dias antes da data de cada consulta e, depois da data, uma vez por semana até a consulta ser registada. O destinatário altera-se em Recursos Humanos → Avisos.</td></tr>
+</table>
+</td></tr></table></body></html>`;
+  return { subject, html };
+}
+
+/* ---------- verificação de hora a hora ---------- */
+
+async function logOf(db, ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    out.push(...await db.all(`SELECT worker_id, due_date, step, channel, status, sent_at FROM hr_log WHERE worker_id IN (${part.map(() => '?').join(', ')})`, ...part));
+  }
+  return out;
+}
+
+const logStmt = (db, n, channel, status, detail) =>
+  db.stmt('INSERT INTO hr_log (worker_id, due_date, step, channel, status, detail) VALUES (?, ?, ?, ?, ?, ?)', [n.r.w.id, n.r.next.date, n.step, channel, status, detail]);
+
+// A partir das 8h (Lisboa): envia os avisos que ainda não saíram. Um email que falhe volta a ser tentado na hora seguinte.
+export async function hrReminders(db, env, { now = new Date() } = {}) {
+  if (hourLisbon(now) < REMINDER_HOUR) return { skipped: 'antes das 8h' };
+  const today = todayLisbon(now);
+  const workers = await db.all(`SELECT * FROM hr_workers WHERE status = 'ativo'`);
+  if (!workers.length) return { sent: 0 };
+  const exams = await db.all(`SELECT e.* FROM hr_exams e JOIN hr_workers w ON w.id = e.worker_id WHERE w.status = 'ativo'`);
+  const due = dueNotices(buildWorkers(workers, exams, today), today);
+  if (!due.length) return { sent: 0 };
+  const log = await logOf(db, [...new Set(due.map(n => n.r.w.id))]);
+  const sent = new Set(log.filter(r => r.channel === 'email' && r.status === 'enviado').map(r => noticeKey(r.worker_id, r.due_date, r.step)));
+  const errors = new Map();
+  for (const r of log) {
+    if (r.channel !== 'email' || r.status !== 'erro' || now - Date.parse(r.sent_at.replace(' ', 'T') + 'Z') > 864e5) continue;
+    const k = noticeKey(r.worker_id, r.due_date, r.step);
+    errors.set(k, (errors.get(k) || 0) + 1);
+  }
+  const list = due.filter(n => !sent.has(n.key) && (errors.get(n.key) || 0) < MAX_ERRORS);
+  if (!list.length) return { sent: 0 };
+  const s = await hrSettings(db, env);
+  if (!s.recipients || !s.make_webhook_url || !s.make_key) return { sent: 0, skipped: 'email por configurar' };
+  let status = 'enviado', detail = s.recipients;
+  try { await sendMail(s, { to: s.recipients, ...noticeEmail(list, s.app_url) }); }
+  catch (e) { status = 'erro'; detail = String(e.message).slice(0, 300); }
+  await db.batch(list.map(n => logStmt(db, n, 'email', status, detail)));
+  return status === 'enviado' ? { sent: list.length, failed: 0 } : { sent: 0, failed: list.length };
+}
+
+// Últimos avisos (para a página Avisos).
+export const recentLog = db => db.all(`SELECT l.id, l.worker_id, l.due_date, l.step, l.channel, l.status, l.detail, l.sent_at, w.name AS worker_name
+  FROM hr_log l LEFT JOIN hr_workers w ON w.id = l.worker_id ORDER BY l.id DESC LIMIT 30`);

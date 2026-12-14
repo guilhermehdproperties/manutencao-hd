@@ -1,4 +1,5 @@
-// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia, lembretes da frota e avisos dos seguros.
+// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia, lembretes da frota, avisos dos seguros
+// e avisos das consultas de medicina do trabalho (Recursos Humanos).
 import { json, body, bad, withSecurity, HttpError } from './http.js';
 import { openDb } from './db.js';
 import { api } from './api.js';
@@ -9,6 +10,7 @@ import { id } from './validate.js';
 import { hasFull, hasLodging, onlyLodging, lodgingPath } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
 import { insuranceReminders } from './seguros/avisos.js';
+import { hrReminders } from './rh/avisos.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
@@ -135,6 +137,8 @@ export default {
         ['frota', () => fleetReminders(db, env)],
         // Seguros AL: 15 e 3 dias antes do fim de cada apólice e, depois, uma vez por semana até a renovação ser registada.
         ['seguros', () => insuranceReminders(db, env)],
+        // Medicina do trabalho: 30 e 7 dias antes da data de cada consulta e, depois, uma vez por semana até ser registada.
+        ['rh', () => hrReminders(db, env)],
       ];
       for (const [name, job] of jobs) {
         try {
