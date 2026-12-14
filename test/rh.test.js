@@ -224,7 +224,7 @@ test('apagar um trabalhador apaga as consultas dele', async () => {
 });
 
 test('definições dos avisos: destinatários válidos', async () => {
-  assert.equal((await call('GET', '/api/rh/definicoes', total)).data.settings.recipients, 'info@hdproperties.pt');
+  assert.equal((await call('GET', '/api/rh/definicoes', total)).data.settings.recipients, 'contabilidade@hdproperties.pt');
   assert.match((await call('PUT', '/api/rh/definicoes', total, { recipients: 'nao-e-email' })).data.error, /Email inválido/);
   assert.equal((await call('PUT', '/api/rh/definicoes', total, { recipients: 'rh@exemplo.pt; outro@exemplo.pt' })).status, 200);
   assert.deepEqual((await call('GET', '/api/rh/definicoes', total)).data.settings, { recipients: 'rh@exemplo.pt, outro@exemplo.pt', email_configured: true });
@@ -309,6 +309,14 @@ test('avisos: um email que falha volta a ser tentado (no máximo 5 vezes em 24 h
   assert.deepEqual(c.r, { sent: 2, failed: 0 });
   const log = await db.all(`SELECT status, COUNT(*) AS n FROM hr_log GROUP BY status ORDER BY status`);
   assert.deepEqual(log.map(l => [l.status, l.n]), [['enviado', 2], ['erro', 10]]);
+});
+
+test('avisos: sem destinatários escolhidos, vão só para contabilidade@hdproperties.pt', async () => {
+  await db.run('DELETE FROM hr_log');
+  await db.run(`DELETE FROM settings WHERE key = 'rh_recipients'`);
+  const c = await check('2027-01-09T08:00:00Z');
+  assert.deepEqual(c.r, { sent: 2, failed: 0 }); // Ana (7 dias) e Eva (em atraso)
+  assert.deepEqual(c.mails.map(m => m.to), ['contabilidade@hdproperties.pt']);
 });
 
 test('avisos: sem o envio de email configurado, não sai nada nem fica registado', async () => {

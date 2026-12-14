@@ -5,7 +5,7 @@ import { buildWorkers, dueNotices, noticeKey, noticeText, ageText, KINDS } from 
 import { sendMail } from '../fleet/emails.js';
 import { REMINDER_HOUR } from '../notify.js';
 
-const DEFAULT_TO = 'info@hdproperties.pt';
+const DEFAULT_TO = 'contabilidade@hdproperties.pt'; // pedido: os avisos dos Recursos Humanos vão só para a contabilidade
 const MAX_ERRORS = 5; // tentativas falhadas de email por aviso em 24 horas; depois espera
 const KEYS = ['rh_recipients', 'app_url', 'make_webhook_url', 'make_key'];
 
