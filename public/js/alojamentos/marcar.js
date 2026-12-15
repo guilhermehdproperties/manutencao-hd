@@ -1,6 +1,6 @@
 // Alojamentos: marcar os itens das casas. Lista dos itens com o progresso, página de um item (várias casas, com
 // filtros e escolha de várias de uma vez), linhas da ficha de uma casa e janelas da marca e da nota.
-// Usado na área Alojamentos (acesso total ou aos alojamentos) e nas Verificações da manutenção (as outras contas).
+// Usado na área Conformidade e seguros e nas Verificações da manutenção (quem só tem a manutenção).
 import { html, raw, icon, norm, highlight, openModal, modalHead, field } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { ITEMS, ITEM, GROUPS, STATUS, itemProgress, itemsFor, problemText } from './regras.js';
@@ -26,12 +26,12 @@ export function progressBar(n, label = progressText(n)) {
 export function renderItems(c) {
   const groups = c.full ? ['doc', 'casa'] : ['casa'];
   return html`<div class="page-head">
-    <div><span class="pill">${c.full ? 'Alojamentos' : 'Casas'}</span><h1>${c.full ? 'Verificar' : 'Verificações'}</h1>
+    <div><span class="pill">${c.full ? 'Conformidade e seguros' : 'Casas'}</span><h1>${c.full ? 'Verificar' : 'Verificações'}</h1>
       <p class="sub">${c.full ? 'Escolha o que vai verificar e marque casa a casa, ou várias casas de uma vez.' : 'O que tem de estar em cada casa. Escolha o item e marque casa a casa, ou várias casas de uma vez.'}</p></div>
   </div>
   ${c.full ? '' : html`<div class="notice info">${icon('home', 'ico sm')}<span>Para marcar tudo de uma só casa, abra a casa (em Casas): a lista está lá.</span></div>`}
   ${groups.map(g => html`<section class="card v-group">
-    <div class="card-h"><h2>${GROUPS[g]}</h2><span class="meta">${g === 'doc' ? 'Só com acesso aos alojamentos' : 'A equipa também vê e marca'}</span></div>
+    <div class="card-h"><h2>${GROUPS[g]}</h2><span class="meta">${g === 'doc' ? 'Só com acesso à conformidade' : 'A equipa também vê e marca'}</span></div>
     <div class="vitems">${ITEMS.filter(i => i.group === g).map(it => itemCard(c, it))}</div>
   </section>`)}`;
 }

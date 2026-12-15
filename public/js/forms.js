@@ -6,6 +6,7 @@ import { passwordKey } from './kdf.js';
 import { STAGES } from './stages.js';
 import { doneWhen, COLOR_NAMES } from './views.js';
 import { sortHouses, zonesOf } from './houses.js';
+import { AREAS } from './areas.js';
 
 const NEW_HOUSE = 'nova';
 
@@ -274,31 +275,38 @@ export function openHouseForm(s, house, after) {
   m.querySelector('#hArchive')?.addEventListener('click', () => save(!house.active));
 }
 
-/* ---------- pessoas (administração) ---------- */
+/* ---------- pessoas e acessos (só quem gere as pessoas) ---------- */
 
-// Tipos de conta que já têm os alojamentos (sem a opção «Também os alojamentos»).
-const WITH_LODGING = ['alojamentos', 'total'];
+// O que cada área dá, para a escolha na janela.
+const AREA_HINTS = {
+  frota: 'Veículos, prazos e lembretes da frota.',
+  conformidade: 'Verificações das casas e seguros, com os custos.',
+  rh: 'Trabalhadores e consultas de medicina do trabalho.',
+};
 
 export function openPersonForm(s, p, after) {
   const colors = Object.entries(COLOR_NAMES);
-  const access = p ? (p.full_access ? 'total' : p.role) : 'equipa';
+  const self = p?.id === s.me.user.id;
+  const has = new Set(p?.areas || []);
   const m = openModal(html`${modalHead(p ? `Editar ${firstName(p.name)}` : 'Nova pessoa', p ? html`Utilizador <code>${p.username}</code>` : 'Depois de criar a conta, envia o link à pessoa para ela escolher a palavra-passe.')}
     <form class="modal-b" id="personForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
         ${field('Nome', 'name', { value: p?.name, full: true, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Jorge Silva' })}
         ${p ? '' : field('Nome de utilizador (opcional)', 'username', { full: true, attrs: 'maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"', hint: 'Se ficar vazio, usa o primeiro nome (por exemplo, "jorge"). Não se pode mudar depois.' })}
-        ${field('Tipo de conta', 'access', { value: access, full: true, options: [
+        ${field('Manutenção', 'maintenance', { value: p ? (p.maintenance ? p.role : 'nenhum') : 'equipa', full: true, options: [
           ['equipa', 'Equipa: vê e conclui as suas tarefas'],
-          ['admin', 'Administração da manutenção: vê e gere a manutenção'],
-          ...(s.full ? [
-            ['alojamentos', 'Só os alojamentos: conformidade das casas e seguros'],
-            ['total', 'Acesso total: tudo, incluindo a frota e os alojamentos'],
-          ] : []),
+          ['admin', 'Administração: vê e gere toda a manutenção'],
+          ['nenhum', 'Sem acesso à manutenção'],
         ] })}
-        ${s.full ? html`<label class="field full" id="pLodging" style="display:flex;gap:10px;align-items:center;font-size:14px" ${WITH_LODGING.includes(access) ? 'hidden' : ''}><input type="checkbox" name="lodging" value="1" ${p?.lodging && !p.full_access ? 'checked' : ''} style="width:18px;height:18px"> Também os alojamentos: conformidade das casas e seguros, com os custos (sem a frota)</label>` : ''}
+        <fieldset class="choice"><legend>Outras áreas</legend>
+          ${Object.entries(AREA_HINTS).map(([k, hint]) => html`<label><input type="checkbox" name="area" value="${k}"${has.has(k) ? ' checked' : ''}><span><b>${AREAS[k].label}</b><small>${hint}</small></span></label>`)}
+        </fieldset>
+        <fieldset class="choice"><legend>Pessoas</legend>
+          <label><input type="checkbox" name="people" value="1"${p?.people ? ' checked' : ''}${self ? ' disabled' : ''}><span><b>Gere as pessoas e os acessos</b><small>${self ? 'Não pode tirar a gestão das pessoas à sua própria conta.' : 'Vê a página Pessoas, cria contas e muda os acessos de toda a gente.'}</small></span></label>
+        </fieldset>
         ${field('Cor no calendário', 'color', { value: p?.color || '', options: [['', 'Automática'], ...colors] })}
-        ${p ? html`<label class="field full" style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" name="active" value="1" ${p.active ? 'checked' : ''} style="width:18px;height:18px"> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}
+        ${p && !self ? html`<label class="check"><input type="checkbox" name="active" value="1"${p.active ? ' checked' : ''}> Conta ativa (desativar termina as sessões e as notificações)</label>` : ''}
       </div>
     </form>
     <div class="modal-f">
@@ -306,21 +314,21 @@ export function openPersonForm(s, p, after) {
       <button class="btn btn-primary" type="button" id="pSave">${icon('check', 'ico sm')}${p ? 'Guardar' : 'Criar conta'}</button>
     </div>`, { submit: () => save() });
   const btn = m.querySelector('#pSave');
-  // O acesso total e a conta só dos alojamentos já incluem os alojamentos: a opção só aparece para a equipa e a administração da manutenção.
-  const lodgingBox = m.querySelector('#pLodging');
-  if (lodgingBox) m.querySelector('[name="access"]').addEventListener('change', e => { lodgingBox.hidden = WITH_LODGING.includes(e.target.value); });
   async function save() {
     try {
-      const d = readForm(m.querySelector('#personForm'));
+      const form = m.querySelector('#personForm');
+      const d = readForm(form);
       if (!d.name) throw new Error('Escreva o nome.');
-      // Só quem tem acesso total vê (e muda) a opção dos alojamentos; sem ela, o servidor deixa como estava.
-      const lodging = lodgingBox ? { lodging: !WITH_LODGING.includes(d.access) && d.lodging === '1' } : {};
+      const areas = [...form.querySelectorAll('[name="area"]:checked')].map(i => i.value);
+      if (d.maintenance === 'nenhum' && !areas.length) throw new Error('Escolha pelo menos uma área para esta pessoa.');
+      // Quem edita a própria conta mantém a gestão das pessoas e a conta ativa (a opção nem aparece).
+      const access = { maintenance: d.maintenance, areas, people: self || d.people === '1' };
       await busy(btn, async () => {
         if (p) {
-          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, access: d.access, color: d.color || p.color, active: d.active === '1', ...lodging } });
+          await api(`/users/${p.id}`, { method: 'PUT', body: { name: d.name, ...access, color: d.color || p.color, active: self || d.active === '1' } });
           closeModal(); toast('Pessoa guardada.'); after({});
         } else {
-          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, access: d.access, color: d.color || undefined, ...lodging } });
+          const r = await api('/users', { method: 'POST', body: { name: d.name, username: d.username, ...access, color: d.color || undefined } });
           after({});
           openInviteModal({ name: d.name, username: r.username, invite_url: r.invite_url });
         }

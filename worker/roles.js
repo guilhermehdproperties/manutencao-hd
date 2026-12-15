@@ -1,30 +1,48 @@
-// Tipos de conta, acessos e cores das pessoas (sem vermelho nem verde, que são as cores do estado das tarefas).
+// Acessos de cada pessoa, por área, e cores das pessoas (sem vermelho nem verde, que são as cores do estado das tarefas).
 import { forbidden } from './http.js';
 
-export const ROLES = { admin: 'Administração', equipa: 'Equipa' };
 export const COLORS = ['azul', 'laranja', 'roxo', 'turquesa', 'rosa', 'castanho', 'amarelo', 'cinzento'];
 
-// Acessos: equipa (manutenção, as suas tarefas), administração da manutenção, só os alojamentos (`role` 'alojamentos':
-// a área Alojamentos, com os seguros, e mais nada) e acesso total (administração da manutenção, mais a frota e os
-// alojamentos com os seguros). O acesso total é sempre também administração.
-// À parte, a equipa e a administração da manutenção podem ter também os alojamentos (`lodging_access`), sem a frota.
-export const ACCESS = { equipa: 'Equipa', admin: 'Administração da manutenção', alojamentos: 'Só os alojamentos', total: 'Acesso total' };
-export const accessOf = u => u.role === 'alojamentos' ? 'alojamentos' : u.role !== 'admin' ? 'equipa' : u.full_access ? 'total' : 'admin';
+// Manutenção: o tipo de conta (`role`): administração da manutenção, equipa (as suas tarefas e as que são para todos)
+// ou sem a manutenção. Os avisos das tarefas e dos orçamentos escolhem as pessoas por este tipo (worker/notify.js).
+export const MAINTENANCE = { admin: 'Administração', equipa: 'Equipa', nenhum: 'Sem acesso' };
+// As outras áreas, na coluna `areas` (por exemplo "conformidade,frota"): Conformidade e seguros (verificações das casas
+// e seguros, com os custos), Frota e Recursos Humanos. À parte, `people_admin`: gere as pessoas e os acessos (página Pessoas).
+export const AREAS = { conformidade: 'Conformidade e seguros', frota: 'Frota', rh: 'Recursos Humanos' };
 
+export const areasOf = u => String(u?.areas || '').split(',').filter(a => Object.hasOwn(AREAS, a));
+export const hasMaintenance = u => u.role === 'admin' || u.role === 'equipa';
+export const hasArea = (u, area) => (area === 'manutencao' ? hasMaintenance(u) : areasOf(u).includes(area));
 export const isAdmin = u => u.role === 'admin';
+export const managesPeople = u => Boolean(u.people_admin);
+
+const NO_AREA = {
+  manutencao: 'Esta conta não tem acesso à manutenção.',
+  conformidade: 'Esta conta não tem acesso à conformidade e aos seguros.',
+  frota: 'Esta conta não tem acesso à frota.',
+  rh: 'Esta conta não tem acesso aos Recursos Humanos.',
+};
+export function mustArea(u, area, msg = NO_AREA[area]) { if (!hasArea(u, area)) throw forbidden(msg); }
 export function mustAdmin(u) { if (!isAdmin(u)) throw forbidden(); }
-export const hasFull = u => isAdmin(u) && Boolean(u.full_access);
-export function mustFull(u, msg = 'Só uma conta com acesso total pode fazer isto.') { if (!hasFull(u)) throw forbidden(msg); }
-// Área Alojamentos (conformidade das casas e seguros, com os custos): o acesso total e as contas a quem foi dada à parte.
-// (As contas só dos alojamentos têm sempre `lodging_access`.)
-export const hasLodging = u => hasFull(u) || Boolean(u.lodging_access);
-export function mustLodging(u, msg = 'Só uma conta com acesso aos alojamentos pode fazer isto.') { if (!hasLodging(u)) throw forbidden(msg); }
+export function mustManagePeople(u) { if (!managesPeople(u)) throw forbidden('Só quem gere as pessoas pode ver e alterar as contas.'); }
 
-// Conta só dos alojamentos: fica fora da manutenção (tarefas, orçamentos, casas, pessoas, relatório e avisos) e da frota.
-export const onlyLodging = u => u.role === 'alojamentos';
-// O que uma conta só dos alojamentos pode pedir: a sua sessão e as notificações, os alojamentos (com as verificações e os
-// seguros) e os documentos dos seguros. Tudo o resto é recusado logo à entrada (worker/index.js).
-const LODGING_PATHS = /^\/(api\/(me|me\/password|push\/(subscribe|unsubscribe|test)|alojamentos(\/.+)?|seguros(\/.+)?|verificacoes)|ficheiros\/seguros\/\d+)$/;
-export const lodgingPath = path => LODGING_PATHS.test(path);
+// Área de cada endereço do servidor: a entrada (worker/index.js) recusa logo o que a pessoa não tem. A sessão e as
+// notificações são de todos; as verificações das casas são da manutenção e da conformidade (a página Verificar grava por aí);
+// o resto (tarefas, orçamentos, casas, fornecedores, relatório e documentos dos orçamentos) é da manutenção.
+const PATHS = [
+  [/^\/api\/(me|me\/password|push\/(subscribe|unsubscribe|test))$/, []],
+  [/^\/api\/users(\/|$)/, ['pessoas']],
+  [/^\/(api|ficheiros)\/frota(\/|$)/, ['frota']],
+  [/^\/api\/rh(\/|$)/, ['rh']],
+  [/^\/(api\/(alojamentos|seguros)|ficheiros\/seguros)(\/|$)/, ['conformidade']],
+  [/^\/api\/verificacoes$/, ['manutencao', 'conformidade']],
+];
+export function canOpen(u, path) {
+  const need = PATHS.find(([re]) => re.test(path))?.[1] ?? ['manutencao'];
+  return !need.length || need.some(a => (a === 'pessoas' ? managesPeople(u) : hasArea(u, a)));
+}
 
-export const publicUser = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, full_access: hasFull(u), lodging: hasLodging(u), maintenance: !onlyLodging(u), color: u.color, active: Boolean(u.active) });
+export const publicUser = u => ({
+  id: u.id, name: u.name, username: u.username, role: u.role, color: u.color, active: Boolean(u.active),
+  maintenance: hasMaintenance(u), areas: areasOf(u), people: managesPeople(u),
+});

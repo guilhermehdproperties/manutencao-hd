@@ -1,5 +1,5 @@
-// Recursos Humanos (medicina do trabalho): regras das consultas, servidor inteiro numa base de dados de teste (só o acesso total
-// entra; consultas marcadas, feitas e não feitas) e avisos por email (a que horas e em que dias saem, sem repetições, e o que
+// Recursos Humanos (medicina do trabalho): regras das consultas, servidor inteiro numa base de dados de teste (só quem
+// tem a área entra; consultas marcadas, feitas e não feitas) e avisos por email (a que horas e em que dias saem, sem repetições, e o que
 // acontece quando o email falha).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -134,12 +134,12 @@ const HOOK = 'https://hook.make.test/rh';
 const env = { DB: fakeD1(), MAKE_WEBHOOK_URL: HOOK, MAKE_KEY: 'chave-de-teste' };
 const db = await openDb(env);
 const secret = await sessionSecret(db);
-const person = async (name, role, full = 0, lodging = 0) =>
-  db.getRow('users', await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging }));
-const total = await person('guilherme', 'admin', 1);
+const person = async (name, role, areas = '') =>
+  db.getRow('users', await db.insert('users', { name, username: name, role, areas }));
+const total = await person('guilherme', 'admin', 'conformidade,frota,rh');
 const admin = await person('isabel', 'admin');
 const equipa = await person('alex', 'equipa');
-const diana = await person('diana', 'alojamentos', 0, 1);
+const diana = await person('diana', 'nenhum', 'conformidade');
 
 async function call(method, path, user, b) {
   const headers = { 'Content-Type': 'application/json', 'X-Manutencao': '1', Cookie: (await sessionCookie(secret, user, true)).split(';')[0] };
@@ -153,7 +153,7 @@ async function call(method, path, user, b) {
 const today = todayLisbon();
 const year = +today.slice(0, 4);
 
-test('só o acesso total entra nos Recursos Humanos', async () => {
+test('só quem tem a área Recursos Humanos entra nela', async () => {
   for (const u of [admin, equipa, diana]) {
     assert.equal((await call('GET', '/api/rh', u)).status, 403, u.username);
     assert.equal((await call('POST', '/api/rh/trabalhadores', u, { name: 'Intrusa', age: 30 })).status, 403, u.username);

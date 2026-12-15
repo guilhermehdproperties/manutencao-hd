@@ -93,13 +93,13 @@ export async function noticeDone(db, env, taskId, actor) {
 }
 
 // Uma notificação por pessoa com as tarefas do dia que ainda não estão feitas (as suas e as que são para todos).
-// Cada tarefa só é avisada uma vez por dia e por pessoa.
+// Cada tarefa só é avisada uma vez por dia e por pessoa, e só a quem tem a manutenção (quem a perdeu já não abre as tarefas).
 export async function morningReminders(db, env, now = new Date()) {
   if (hourLisbon(now) < REMINDER_HOUR) return { skipped: 'antes das 8h' };
   const today = todayLisbon(now);
   const rows = await db.all(`SELECT t.*, h.name AS house_name, u.id AS uid FROM tasks t
     LEFT JOIN houses h ON h.id = t.house_id
-    JOIN users u ON u.active = 1 AND (u.id = t.assignee_id OR (t.assignee_id IS NULL AND u.role = 'equipa'))
+    JOIN users u ON u.active = 1 AND u.role IN ('admin', 'equipa') AND (u.id = t.assignee_id OR (t.assignee_id IS NULL AND u.role = 'equipa'))
     WHERE t.status = 'aberta' AND t.due_date = ?
     AND NOT EXISTS (SELECT 1 FROM notify_log n WHERE n.kind = 'hoje' AND n.task_id = t.id AND n.user_id = u.id AND n.day = ?)
     ORDER BY t.due_time IS NULL, t.due_time, t.id`, today, today);

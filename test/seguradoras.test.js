@@ -28,9 +28,9 @@ test('a mesma seguradora escrita de outra forma', () => {
 
 const env = { DB: fakeD1() };
 const db = await openDb(env);
-const person = async (name, role, full = 0, lodging = 0) => db.getRow('users', await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging }));
-const total = await person('guilherme', 'admin', 1);
-const diana = await person('diana', 'alojamentos', 0, 1);
+const person = async (name, role, areas = '') => db.getRow('users', await db.insert('users', { name, username: name, role, areas }));
+const total = await person('guilherme', 'admin', 'conformidade,frota,rh');
+const diana = await person('diana', 'nenhum', 'conformidade');
 
 const house = async (name, zone, al_number = null) => db.insert('houses', { name, zone, al_number, active: 1 });
 const vilaSol = await house('Vila Sol', 'Vilamoura', '111/AL');

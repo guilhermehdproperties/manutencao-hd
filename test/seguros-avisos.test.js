@@ -1,5 +1,5 @@
 // Avisos de renovação dos seguros, numa base de dados de teste: a que horas e em que dias saem, sem repetições,
-// só para quem tem acesso aos alojamentos, e o que acontece quando o email falha ou ainda não está configurado.
+// só para quem tem a conformidade e os seguros, e o que acontece quando o email falha ou ainda não está configurado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeD1 } from './fake-d1.js';
@@ -13,14 +13,15 @@ const HOOK = 'https://hook.make.test/seguros';
 const env = { DB: fakeD1(), MAKE_WEBHOOK_URL: HOOK, MAKE_KEY: 'chave-de-teste' };
 const db = await openDb(env);
 
-// Pessoas: três com acesso total, uma da equipa com acesso aos alojamentos, a administração só da manutenção, a equipa
-// e uma conta desativada. Cada uma com um telemóvel.
+// Pessoas: três com todas as áreas, uma da equipa com a conformidade, a administração só da manutenção, uma da equipa
+// com a frota e os RH (sem a conformidade) e uma conta desativada. Cada uma com um telemóvel.
 const phones = new Map(); // endereço das notificações → pessoa e chaves do telemóvel
-for (const [name, role, full, active, lodging = 0] of [
-  ['guilherme', 'admin', 1, 1], ['elton', 'admin', 1, 1], ['tania', 'admin', 1, 1], ['diana', 'equipa', 0, 1, 1],
-  ['isabel', 'admin', 0, 1], ['alex', 'equipa', 0, 1], ['antiga', 'admin', 1, 0],
+const ALL = 'conformidade,frota,rh';
+for (const [name, role, areas, active] of [
+  ['guilherme', 'admin', ALL, 1], ['elton', 'admin', ALL, 1], ['tania', 'admin', ALL, 1], ['diana', 'equipa', 'conformidade', 1],
+  ['isabel', 'admin', '', 1], ['alex', 'equipa', 'frota,rh', 1], ['antiga', 'admin', ALL, 0],
 ]) {
-  const uid = await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging, active });
+  const uid = await db.insert('users', { name, username: name, role, areas, active });
   const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const auth = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const endpoint = `https://fcm.googleapis.com/fcm/send/${name}`;
@@ -80,7 +81,7 @@ test('antes das 8h não sai nada', async () => {
   assert.equal(mails.length + pushes.length, 0);
 });
 
-test('às 8h sai um só email com as apólices que precisam de atenção e uma notificação para quem tem acesso aos alojamentos', async () => {
+test('às 8h sai um só email com as apólices que precisam de atenção e uma notificação para quem tem a conformidade', async () => {
   const { r, mails, pushes } = await check('2026-12-04T08:05:00Z');
   assert.deepEqual(r, { sent: 2, failed: 0, pushed: 4 });
   assert.equal(mails.length, 1);

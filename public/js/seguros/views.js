@@ -1,4 +1,4 @@
-// Seguros (na área Alojamentos): páginas do seguro de cada casa, das apólices, de cada apólice, dos custos e das definições.
+// Seguros (na área Conformidade e seguros): páginas do seguro de cada casa, das apólices, de cada apólice, dos custos e das definições.
 import { html, icon, eur, plural, fmtDate, norm, highlight } from '../core.js';
 import { diffDays } from '../dates.js';
 import { sortHouses, zonesOf, cleanZone, compareText, NO_ZONE } from '../houses.js';
@@ -145,7 +145,7 @@ export function renderPanel(d, m, f) {
   const noZone = m.covers.filter(c => !zoneOf(c.h)).length;
   if (f.zone && f.zone !== NO_ZONE && !zones.some(z => z.zone === f.zone)) f.zone = '';
   return html`<div class="page-head">
-    <div><span class="pill">Alojamentos</span><h1>Seguros das casas</h1>
+    <div><span class="pill">Conformidade e seguros</span><h1>Seguros das casas</h1>
       <p class="sub">O seguro multirriscos com responsabilidade civil é obrigatório no alojamento local.</p></div>
     <div class="actions">
       <a class="btn btn-ghost" href="#alojamentos/apolices">${icon('shield')}Apólices</a>
@@ -415,7 +415,7 @@ export function renderSettings(sd) {
         <dt>Antes do fim</dt><dd>15 e 3 dias antes do fim de cada apólice</dd>
         <dt>Depois do fim</dt><dd>Uma vez por semana, até a renovação ser registada</dd>
         <dt>Hora</dt><dd>A partir das 8h, numa só mensagem com todas as apólices desse dia</dd>
-        <dt>No telemóvel</dt><dd>Para quem tem acesso aos alojamentos, nos aparelhos com as notificações ativas (em Conta)</dd>
+        <dt>No telemóvel</dt><dd>Para quem tem acesso à conformidade e aos seguros, nos aparelhos com as notificações ativas (em Conta)</dd>
       </dl></div>
     </section>
   </div>

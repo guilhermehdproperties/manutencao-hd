@@ -1,4 +1,4 @@
-// Seguros (na área Alojamentos, com acesso total ou aos alojamentos): páginas #alojamentos/seguros, #alojamentos/apolices,
+// Seguros (na área Conformidade e seguros, para quem tem essa área): páginas #alojamentos/seguros, #alojamentos/apolices,
 // #alojamentos/apolice-3, #alojamentos/custos e #alojamentos/definicoes, os dados de cada uma e as ações dos botões
 // (todas com o prefixo "i-"). As casas, as apólices e as verificações vêm dos dados dos alojamentos (store.js).
 import { api, toast, confirmDialog, eur } from '../core.js';

@@ -7,15 +7,15 @@ import { currentUser, sessionCookie, clearCookie, sessionSecret, keyMatches, has
 import { morningReminders, monthlyReportNotice, pedidoReminders } from './notify.js';
 import { reportSummary } from './api-report.js';
 import { id } from './validate.js';
-import { hasFull, hasLodging, onlyLodging, lodgingPath } from './roles.js';
+import { canOpen } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
 import { insuranceReminders } from './seguros/avisos.js';
 import { hrReminders } from './rh/avisos.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
-// Documentos dos orçamentos (files) e, para quem tem acesso total, fotografias e documentos da frota (vehicle_files);
-// para quem tem acesso aos alojamentos, documentos dos seguros (insurance_files).
+// Documentos dos orçamentos (files), fotografias e documentos da frota (vehicle_files) e documentos dos seguros (insurance_files),
+// cada um para quem tem acesso à sua área (a entrada já o verificou).
 async function serveFile(db, env, fileId, url, table = 'files') {
   const f = await db.getRow(table, fileId);
   const data = f && await env.FILES.get(f.stored, { type: 'stream' });
@@ -89,22 +89,14 @@ async function handle(req, env, ctx) {
     if (path.startsWith('/ficheiros/')) return Response.redirect(new URL('/login', url).toString(), 302);
     return json({ error: 'A sessão terminou. Entre outra vez.' }, 401);
   }
-  // Conta só dos alojamentos: nada da manutenção nem da frota (nem os documentos dos orçamentos).
-  if (onlyLodging(user) && !lodgingPath(path)) {
+  // Cada pessoa só entra nas áreas a que tem acesso (worker/roles.js): o resto é recusado logo aqui, documentos incluídos.
+  if (!canOpen(user, path)) {
     if (path.startsWith('/ficheiros/')) return new Response('Sem acesso.', { status: 403 });
-    return json({ error: 'Esta conta só tem acesso aos alojamentos.' }, 403);
+    return json({ error: 'Esta conta não tem acesso a esta parte da aplicação.' }, 403);
   }
-  const file = path.match(/^\/ficheiros\/(\d+)$/);
-  if (file && req.method === 'GET') return serveFile(db, env, id(file[1]), url);
-  const fleetFile = path.match(/^\/ficheiros\/frota\/(\d+)$/);
-  if (fleetFile && req.method === 'GET') {
-    if (!hasFull(user)) return new Response('Sem acesso.', { status: 403 });
-    return serveFile(db, env, id(fleetFile[1]), url, 'vehicle_files');
-  }
-  const insuranceFile = path.match(/^\/ficheiros\/seguros\/(\d+)$/);
-  if (insuranceFile && req.method === 'GET') {
-    if (!hasLodging(user)) return new Response('Sem acesso.', { status: 403 });
-    return serveFile(db, env, id(insuranceFile[1]), url, 'insurance_files');
+  const file = path.match(/^\/ficheiros\/(?:(frota|seguros)\/)?(\d+)$/);
+  if (file && req.method === 'GET') {
+    return serveFile(db, env, id(file[2]), url, { frota: 'vehicle_files', seguros: 'insurance_files' }[file[1]] || 'files');
   }
   const route = api.match(req.method, path);
   if (!route) return json({ error: 'Não encontrado.' }, 404);

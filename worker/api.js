@@ -4,7 +4,7 @@ import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
-import { ROLES, ACCESS, COLORS, isAdmin, mustAdmin, hasFull, mustFull, hasLodging, onlyLodging, accessOf, publicUser } from './roles.js';
+import { MAINTENANCE, AREAS, COLORS, isAdmin, mustAdmin, hasArea, hasMaintenance, areasOf, managesPeople, mustManagePeople, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
 import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
@@ -22,10 +22,10 @@ export const api = new Router();
 
 /* ---------- sessão ---------- */
 
-// As casas e os fornecedores são para os ecrãs da manutenção: a conta só dos alojamentos não os recebe
-// (os alojamentos têm os seus dados em /api/alojamentos).
+// As casas e os fornecedores são para os ecrãs da manutenção: quem não tem a manutenção não os recebe
+// (a conformidade e os seguros têm os seus dados em /api/alojamentos).
 api.get('/api/me', async ({ db, user }) => {
-  const maintenance = !onlyLodging(user);
+  const maintenance = hasMaintenance(user);
   const [users, houses, suppliers, devices, keys] = await Promise.all([
     db.all(`SELECT * FROM users ${isAdmin(user) ? '' : 'WHERE active = 1'} ORDER BY active DESC, name COLLATE NOCASE`),
     maintenance ? db.all('SELECT * FROM houses ORDER BY active DESC, name COLLATE NOCASE') : [],
@@ -46,7 +46,7 @@ api.put('/api/me/password', async ({ db, req, user, secret, secure }) => {
   return json({ ok: true }, 200, { 'Set-Cookie': await sessionCookie(secret, fresh, secure) });
 });
 
-/* ---------- pessoas (só administração) ---------- */
+/* ---------- pessoas (só quem gere as pessoas) ---------- */
 
 const inviteUrl = (url, token) => `${url.origin}/convite#${token}`;
 
@@ -57,7 +57,7 @@ async function userOr404(db, uid) {
 }
 
 api.get('/api/users', async ({ db, user }) => {
-  mustAdmin(user);
+  mustManagePeople(user);
   const now = new Date().toISOString();
   const rows = await db.all(`SELECT u.*,
       (SELECT COUNT(*) FROM push_subs p WHERE p.user_id = u.id) AS devices,
@@ -66,37 +66,35 @@ api.get('/api/users', async ({ db, user }) => {
     FROM users u ORDER BY u.active DESC, u.name COLLATE NOCASE`);
   return json({ users: rows.map(u => ({
     ...publicUser(u), has_password: Boolean(u.pass), last_login: u.last_login, devices: u.devices, open_tasks: u.open_tasks,
-    invite_pending: Boolean(u.invite_expires && u.invite_expires > now), editable: canEdit(user, u),
+    invite_pending: Boolean(u.invite_expires && u.invite_expires > now),
   })) });
 });
 
-// Só quem tem acesso total altera (ou envia links de palavra-passe a) contas com acesso total ou com os alojamentos.
-const canEdit = (actor, u) => hasFull(actor) || !hasLodging(u);
-const FULL_ONLY = 'Só uma conta com acesso total pode alterar esta conta.';
-
-// Tipo de conta pedido: "access" (equipa, admin, alojamentos, total) ou, nos ecrãs antigos, "role" (mantém o acesso total
-// e a conta só dos alojamentos que houver); e "lodging" (também os alojamentos, para a equipa e a administração da manutenção;
-// se não vier, fica como estava). A conta só dos alojamentos tem sempre os alojamentos.
-// Só o acesso total dá o acesso total ou os alojamentos.
-function accessInput(actor, b, current = null) {
-  const access = 'access' in b ? oneOf(b.access, ACCESS, current ? accessOf(current) : 'equipa', 'tipo de conta')
-    : current && onlyLodging(current) ? 'alojamentos'
-    : oneOf(b.role, ROLES, current?.role ?? 'equipa', 'tipo de conta') === 'admin' ? (current && hasFull(current) ? 'total' : 'admin') : 'equipa';
-  if (access === 'total' && !(current && hasFull(current))) mustFull(actor, 'Só uma conta com acesso total pode dar acesso total.');
-  const had = Boolean(current?.lodging_access) && !hasFull(current);
-  const lodging = access === 'alojamentos' || (access !== 'total' && ('lodging' in b ? b.lodging === true : had));
-  if (lodging && !had) mustFull(actor, 'Só uma conta com acesso total pode dar acesso aos alojamentos.');
-  return { role: access === 'total' ? 'admin' : access, full_access: access === 'total' ? 1 : 0, lodging_access: lodging ? 1 : 0 };
+// Acessos pedidos: "maintenance" (admin, equipa ou nenhum), "areas" (lista de conformidade, frota e rh) e "people" (gere as
+// pessoas). O que não vier fica como estava; numa conta nova, a equipa da manutenção.
+// Cada pessoa tem de ficar com pelo menos uma área.
+function accessInput(b, current = null) {
+  // Uma página aberta antes da atualização ainda manda o acesso à maneira antiga: pede para recarregar em vez de adivinhar.
+  if (('access' in b || 'lodging' in b) && !('maintenance' in b)) throw bad('A aplicação foi atualizada. Recarregue a página e tente outra vez.');
+  const role = oneOf(b.maintenance, MAINTENANCE, current?.role ?? 'equipa', 'acesso à manutenção');
+  let areas = current ? areasOf(current) : [];
+  if ('areas' in b) {
+    if (!Array.isArray(b.areas) || b.areas.some(a => !Object.hasOwn(AREAS, a))) throw bad('Pedido inválido.');
+    areas = Object.keys(AREAS).filter(a => b.areas.includes(a));
+  }
+  const people = 'people' in b ? b.people === true : Boolean(current && managesPeople(current));
+  if (role === 'nenhum' && !areas.length) throw bad('Escolha pelo menos uma área para esta pessoa.');
+  return { role, areas: areas.join(','), people_admin: people ? 1 : 0 };
 }
 
 // Nome de utilizador a partir do primeiro nome: "José Silva" passa a "jose".
 const usernameFrom = name => name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]/g, '') || 'pessoa';
 
 api.post('/api/users', async ({ db, req, user, url }) => {
-  mustAdmin(user);
+  mustManagePeople(user);
   const b = await body(req);
   const name = required(b.name, 'o nome', 80);
-  const { role, full_access, lodging_access } = accessInput(user, b);
+  const access = accessInput(b);
   let username = str(b.username, 30)?.toLowerCase();
   if (username) {
     if (!/^[a-z0-9._-]{2,30}$/.test(username)) throw bad('O nome de utilizador só pode ter letras sem acentos, números, pontos e hífens.');
@@ -108,28 +106,30 @@ api.post('/api/users', async ({ db, req, user, url }) => {
   }
   const used = new Set((await db.all('SELECT color FROM users WHERE active = 1')).map(r => r.color));
   const color = oneOf(b.color, COLORS, COLORS.find(c => !used.has(c)) || COLORS[0], 'cor');
-  const uid = await db.insert('users', { name, username, role, full_access, lodging_access, color });
+  const uid = await db.insert('users', { name, username, ...access, color });
   return json({ id: uid, username, invite_url: inviteUrl(url, await createInvite(db, uid, user.id)) }, 201);
 });
 
 api.put('/api/users/:id', async ({ db, req, user, params }) => {
-  mustAdmin(user);
+  mustManagePeople(user);
   const u = await userOr404(db, id(params.id));
-  if (!canEdit(user, u)) mustFull(user, FULL_ONLY);
   const b = await body(req);
   const row = {
     name: required(b.name, 'o nome', 80),
-    ...accessInput(user, b, u),
+    ...accessInput(b, u),
     color: oneOf(b.color, COLORS, u.color, 'cor'),
     active: b.active === false ? 0 : 1,
   };
-  if (u.role === 'admin' && (row.role !== 'admin' || !row.active)) {
+  // Quem gere as pessoas não se tranca fora: não desativa a própria conta nem tira a si próprio a gestão das pessoas.
+  if (u.id === user.id && !row.active) throw bad('Não pode desativar a sua própria conta.');
+  if (u.id === user.id && !row.people_admin) throw bad('Não pode tirar a gestão das pessoas à sua própria conta.');
+  if (u.role === 'admin' && u.active && (row.role !== 'admin' || !row.active)) {
     const others = await db.first(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?`, u.id);
-    if (!others.n) throw bad('Tem de existir pelo menos uma conta de administração ativa.');
+    if (!others.n) throw bad('Tem de existir pelo menos uma conta ativa com a administração da manutenção.');
   }
-  if (hasFull(u) && (!row.full_access || !row.active)) {
-    const others = await db.first(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND full_access = 1 AND active = 1 AND id != ?`, u.id);
-    if (!others.n) throw bad('Tem de existir pelo menos uma conta ativa com acesso total.');
+  if (managesPeople(u) && u.active && (!row.people_admin || !row.active)) {
+    const others = await db.first('SELECT COUNT(*) AS n FROM users WHERE people_admin = 1 AND active = 1 AND id != ?', u.id);
+    if (!others.n) throw bad('Tem de existir pelo menos uma conta ativa que gere as pessoas.');
   }
   const stmts = [db.updateStmt('users', u.id, row)];
   // Desativar termina as sessões, apaga os convites e deixa de enviar notificações para essa pessoa.
@@ -146,9 +146,8 @@ api.put('/api/users/:id', async ({ db, req, user, params }) => {
 
 // Link novo para escolher a palavra-passe (primeira vez ou palavra-passe esquecida).
 api.post('/api/users/:id/invite', async ({ db, user, params, url }) => {
-  mustAdmin(user);
+  mustManagePeople(user);
   const u = await userOr404(db, id(params.id));
-  if (!canEdit(user, u)) mustFull(user, FULL_ONLY);
   if (!u.active) throw bad('Esta conta está desativada. Ative-a primeiro.');
   return json({ username: u.username, invite_url: inviteUrl(url, await createInvite(db, u.id, user.id)) });
 });
@@ -239,9 +238,9 @@ api.post('/api/push/unsubscribe', async ({ db, req, user }) => {
 
 api.post('/api/push/test', async ({ db, env, user }) => json(await notifyUser(db, env, user.id, {
   title: 'As notificações estão ativas',
-  ...onlyLodging(user)
-    ? { body: 'É aqui que vão aparecer os avisos dos seguros.', url: '/#alojamentos/seguros' }
-    : { body: 'É aqui que vão aparecer os avisos das suas tarefas.', url: '/#calendario' },
+  ...hasMaintenance(user) ? { body: 'É aqui que vão aparecer os avisos das suas tarefas.', url: '/#calendario' }
+    : hasArea(user, 'conformidade') ? { body: 'É aqui que vão aparecer os avisos dos seguros.', url: '/#alojamentos/seguros' }
+    : { body: 'É aqui que vão aparecer os avisos da aplicação.', url: '/' },
   tag: 'teste',
 })));
 

@@ -9,10 +9,10 @@ import { api } from '../worker/api.js';
 const env = { DB: fakeD1() };
 const db = await openDb(env);
 
-const person = async (name, role, full) => ({ id: await db.insert('users', { name, username: name, role, full_access: full }), name, role, full_access: full, active: 1 });
-const equipa = await person('alex', 'equipa', 0);
-const admin = await person('isabel', 'admin', 0);
-const total = await person('guilherme', 'admin', 1);
+const person = async (name, role, areas = '') => ({ id: await db.insert('users', { name, username: name, role, areas }), name, role, areas, active: 1 });
+const equipa = await person('alex', 'equipa');
+const admin = await person('isabel', 'admin');
+const total = await person('guilherme', 'admin', 'conformidade,frota,rh');
 
 const house = (name, active = 1) => db.insert('houses', { name, active });
 const mar = await house('Casa do Mar'), serra = await house('Casa da Serra'), velha = await house('Casa Velha', 0);
@@ -54,7 +54,7 @@ test('o que não muda não se grava nem fica no histórico', async () => {
   assert.equal((await log()).length, 2);
 });
 
-test('a documentação e o seguro só com acesso total; o seguro só se marca em falta', async () => {
+test('a documentação e o seguro só com a conformidade; o seguro só se marca em falta', async () => {
   for (const user of [equipa, admin]) {
     const r = await put(user, { item: 'registo_al', houses: [mar], status: 'ok' });
     assert.equal(r.status, 403);

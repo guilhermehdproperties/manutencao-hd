@@ -1,4 +1,4 @@
-// Alojamentos (com acesso total ou aos alojamentos): #alojamentos (painel), #alojamentos/casas, #alojamentos/casa-3 (ficha),
+// Conformidade e seguros (para quem tem essa área): #alojamentos (painel), #alojamentos/casas, #alojamentos/casa-3 (ficha),
 // #alojamentos/verificar e #alojamentos/verificar/extintor. Os seguros (#alojamentos/seguros, …/apolices, …/apolice-3,
 // …/custos, …/definicoes) estão em seguros/app.js. Verificações da manutenção (equipa e administração da manutenção):
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
@@ -62,7 +62,7 @@ export function parseLodgingRoute(h) {
   return null;
 }
 
-// Quem tem acesso aos alojamentos usa a área Alojamentos: as verificações da manutenção levam para lá.
+// Quem tem a área Conformidade e seguros marca lá as verificações: as da manutenção levam para lá.
 export const fullRouteOf = r => (r.name.startsWith('verificacoes') ? `alojamentos/verificar${r.id ? `/${r.id}` : ''}` : null);
 
 /* ---------- dados e páginas ---------- */
@@ -103,13 +103,13 @@ export function drawLodging(r) {
   }
 }
 
-const TITLES = { alojamentos: 'Alojamentos', 'alojamentos-casas': 'Casas dos alojamentos', 'alojamentos-verificar': 'Verificar', verificacoes: 'Verificações' };
+const TITLES = { alojamentos: 'Conformidade e seguros', 'alojamentos-casas': 'Casas da conformidade', 'alojamentos-verificar': 'Verificar', verificacoes: 'Verificações' };
 
 export function lodgingTitle(r) {
   if (INSURANCE_ROUTES.includes(r.name)) return insuranceTitle(r);
   if (r.name === 'alojamentos-casa') return lod.record?.house.name || 'Alojamento';
   if (r.name.endsWith('-item')) return ITEM[r.id]?.label || 'Verificar';
-  return TITLES[r.name] || 'Alojamentos';
+  return TITLES[r.name] || 'Conformidade e seguros';
 }
 
 /* ---------- partes da página que mudam sem a desenhar toda ---------- */

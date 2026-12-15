@@ -60,10 +60,20 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .icon-btn:hover{border-color:var(--line-2);color:var(--ink)}
 .badge{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--crit);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid var(--surface)}
 
-/* Áreas (para quem tem mais do que a manutenção): faixa por cima da barra no computador; seletor dentro da barra no telemóvel */
-.areabar,.area-tabs.compact{display:none}
-body.has-areas .areabar{display:block;background:var(--sand);border-bottom:1px solid var(--line)}
+/* Faixa de cima (computador): as áreas à esquerda (para quem tem mais do que uma) e, à direita, as Pessoas e a Conta.
+   No telemóvel, as áreas passam para um seletor dentro da barra e a Conta para o botão redondo com as iniciais. */
+.area-tabs.compact,.me-slot{display:none}
+.areabar{display:block;background:var(--sand);border-bottom:1px solid var(--line)}
 .topbar .areabar .wrap{height:44px;gap:8px}
+.app-links{display:flex;align-items:center;gap:4px;margin-left:auto}
+.app-link{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:999px;text-decoration:none;font-weight:600;font-size:13px;color:var(--ink-2);white-space:nowrap}
+.app-link:hover{background:var(--surface);color:var(--ink)}
+.app-link[aria-current="page"]{background:var(--surface);color:var(--brand-ink);box-shadow:0 0 0 1px var(--line-2),0 1px 2px oklch(24% .03 250 / .06)}
+.me-link{padding-left:4px}
+.me-link .av{width:26px;height:26px}
+.me-btn{display:grid;place-items:center;width:40px;height:40px;border-radius:999px;text-decoration:none}
+.me-btn .av{width:36px;height:36px;font-size:13px}
+.me-btn[aria-current="page"] .av{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--brand)}
 .area-tabs{display:flex;gap:4px}
 .area-tabs a{display:flex;align-items:center;gap:7px;height:32px;padding:0 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:13px;color:var(--ink-2);white-space:nowrap}
 .area-tabs a:hover{background:var(--surface);color:var(--ink)}
@@ -388,14 +398,39 @@ a.link-row:hover{border-color:var(--line-2);background:var(--sand)}
 .quote-link .ql-act{grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap}
 
 /* Pessoas e conta */
-.people{display:grid}
-.person{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)}
-.person:first-child{border-top:0}
-.person .p-name{font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.person .p-sub{font-size:12.5px;color:var(--muted);display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:2px}
-.person .p-sub code{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
-.person .p-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.person.off{opacity:.6}
+/* Pessoas e acessos: quadro com uma coluna por área no computador; um cartão por pessoa no telemóvel */
+.acc-wrap{overflow-x:auto}
+table.acc-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.acc-table th,.acc-table td{padding:12px;border-top:1px solid var(--line);text-align:center;vertical-align:middle}
+.acc-table thead th{border-top:0;padding-top:14px;padding-bottom:10px;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.25}
+.acc-table thead th:first-child,.acc-table tbody th{text-align:left;padding-left:20px}
+.acc-table tbody th{font-weight:400;min-width:250px}
+.acc-table tbody tr:hover > *{background:var(--sand)}
+.acc-table tr.off > *{opacity:.55}
+.acc-who{display:flex;gap:12px;align-items:center}
+.acc-who .p-name{font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.acc-who .p-sub{font-size:12.5px;color:var(--muted);display:flex;gap:2px 10px;flex-wrap:wrap;margin-top:2px}
+.acc-who .p-sub code{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.acc{display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:12.5px;white-space:nowrap}
+.acc.yes{color:var(--ok-ink)}
+.acc.yes .ico{width:17px;height:17px;stroke-width:2.6}
+.acc.no{color:var(--muted);font-weight:400}
+.acc-table .acc-act{padding-right:20px}
+.acc-act{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.acc-note{margin:0;padding:12px 20px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+@media (max-width:900px){
+  .acc-table thead{display:none}
+  .acc-table,.acc-table tbody,.acc-table tr,.acc-table th,.acc-table td{display:block}
+  .acc-table tr{padding:14px 16px;border-top:1px solid var(--line)}
+  .acc-table tbody tr:first-child{border-top:0}
+  .acc-table tbody tr:hover > *{background:none}
+  .acc-table th,.acc-table td,.acc-table thead th:first-child,.acc-table tbody th{border:0;padding:0;text-align:left;min-width:0}
+  .acc-table tbody th{margin-bottom:8px}
+  .acc-table td[data-label]{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0 7px 52px;border-top:1px dashed var(--line)}
+  .acc-table td[data-label]::before{content:attr(data-label);color:var(--ink-2);font-size:13px}
+  .acc-table .acc-act{flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 0 0 52px}
+}
+@media (max-width:560px){.acc-table td[data-label],.acc-table .acc-act{padding-left:0}}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;font-size:14px;margin:0}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;font-weight:500;overflow-wrap:anywhere}
@@ -493,7 +528,8 @@ a.link-row:hover{border-color:var(--line-2);background:var(--sand)}
 @media (max-width:860px){
   .nav{display:none}
   .nav + .top-actions{margin-left:auto}
-  body.has-areas .areabar{display:none}
+  .areabar{display:none}
+  .me-slot{display:block;flex:none}
   body.has-areas .area-tabs.compact{display:flex;margin:0 auto;padding:3px;gap:2px;background:var(--sand);border:1px solid var(--line);border-radius:999px;min-width:0}
   .area-tabs.compact a{height:30px;padding:0 10px;font-size:12.5px}
   .area-tabs.compact .ico{display:none}
@@ -523,8 +559,6 @@ a.link-row:hover{border-color:var(--line-2);background:var(--sand)}
   .task{grid-template-columns:minmax(0,1fr);padding-left:16px}
   .task .t-act{justify-content:flex-start}
   .task .t-act .btn-ok{height:40px;padding:0 18px;font-size:14px}
-  .person{grid-template-columns:40px minmax(0,1fr);padding:14px 16px}
-  .person .p-act{grid-column:1 / -1;justify-content:flex-start}
   .search{max-width:none}
   .notice{flex-wrap:wrap}
   .notice .n-act{margin-left:0}

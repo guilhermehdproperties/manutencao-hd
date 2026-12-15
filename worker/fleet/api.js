@@ -1,9 +1,9 @@
-// Frota (só para quem tem acesso total): painel, veículos, prazos, histórico, ficheiros, lembretes por email e cópia.
+// Frota (só para quem tem acesso a esta área): painel, veículos, prazos, histórico, ficheiros, lembretes por email e cópia.
 // Vem da antiga aplicação da frota; as rotas ficam em /api/frota/... e as tabelas têm nomes próprios
 // (vehicles, vehicle_deadlines, vehicle_history, vehicle_files, email_log).
 import * as R from '../../public/js/rules.js';
 import { json, body, bad, notFound, HttpError } from '../http.js';
-import { mustFull } from '../roles.js';
+import { mustArea } from '../roles.js';
 import { fleetSettings, publicFleetSettings, setSetting, setSettingStmt } from './settings.js';
 import { id, num, str, date, emails, vehicleInput, deadlineInput, historyInput } from './validate.js';
 import { upcomingReminders, reminderEmail, runReminders, sendMail, dueRemindersFor, logEmail } from './emails.js';
@@ -15,11 +15,11 @@ const ALLOWED = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf|text\/p
 const MAX_FILE = 20 * 1024 * 1024;
 
 export function registerFleet(main) {
-  // As rotas escrevem-se como na antiga aplicação ("/api/vehicles") e ficam em "/api/frota/vehicles", só com acesso total.
+  // As rotas escrevem-se como na antiga aplicação ("/api/vehicles") e ficam em "/api/frota/vehicles", só com acesso à frota.
   // Até os dados da antiga aplicação serem trazidos, a frota daqui só se consulta: nada se cria nem se altera,
   // para a importação a encontrar vazia (o único pedido de escrita aceite é o da própria importação).
   const guard = (fn, write) => async ctx => {
-    mustFull(ctx.user);
+    mustArea(ctx.user, 'frota');
     if (write && !await ctx.db.first(`SELECT 1 AS ok FROM settings WHERE key = 'frota_importada'`)) {
       throw new HttpError(409, 'Primeiro é preciso trazer os dados da antiga aplicação da frota (no Painel da frota).');
     }

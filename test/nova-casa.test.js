@@ -12,12 +12,12 @@ import { renderDashboard, renderRecord } from '../public/js/alojamentos/views.js
 const env = { DB: fakeD1() };
 const db = await openDb(env);
 
-const person = async (name, role, full = 0, lodging = 0) => db.getRow('users', await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging }));
+const person = async (name, role, areas = '') => db.getRow('users', await db.insert('users', { name, username: name, role, areas }));
 const equipa = await person('alex', 'equipa');
 const admin = await person('isabel', 'admin');
-const adminAl = await person('jorge', 'admin', 0, 1);
-const total = await person('guilherme', 'admin', 1);
-const diana = await person('diana', 'alojamentos', 0, 1);
+const adminAl = await person('jorge', 'admin', 'conformidade');
+const total = await person('guilherme', 'admin', 'conformidade,frota,rh');
+const diana = await person('diana', 'nenhum', 'conformidade');
 
 await db.insert('houses', { name: 'Vila Sol', zone: 'Vilamoura', active: 1 });
 
@@ -73,7 +73,7 @@ test('o nome é obrigatório e não se repete (nem com outras maiúsculas, nem c
   assert.equal(await db.first(`SELECT 1 FROM house_check_log WHERE kind = 'criada' AND to_value IN ('casa nova', 'VILA SOL')`), null);
 });
 
-test('só quem tem acesso aos alojamentos acrescenta e altera casas aqui', async () => {
+test('só quem tem a conformidade acrescenta e altera casas aqui', async () => {
   for (const user of [equipa, admin]) {
     assert.equal((await create(user, { name: `Casa de ${user.name}` })).status, 403, user.name);
     assert.equal((await edit(nova, user, { name: 'Outro nome' })).status, 403, user.name);

@@ -1,11 +1,11 @@
 // Arranque, navegação por endereço (#calendario, #tarefa-3, #orcamento-5, #fornecedor-2, #gastos-2026, #relatorio-2026-10…) e ações dos botões.
-// A frota (#frota…), os alojamentos (#alojamentos…, com os seguros, e #verificacoes) e os Recursos Humanos (#rh…) têm os seus módulos.
+// A frota (#frota…), a Conformidade e seguros (#alojamentos…, e #verificacoes) e os Recursos Humanos (#rh…) têm os seus módulos.
 import { api, html, icon, toast, openModal, closeModal, modalOpen, submitModal } from './core.js';
 import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
 import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport, installGuide } from './views.js';
 import { emptyHouseFilter, compareText } from './houses.js';
-import { AREAS, areaOf, areaTabs, areasFor, navLinks, topActions } from './areas.js';
+import { AREAS, APP_PAGES, areaOf, areaTabs, areasFor, navLinks, topActions, appLinks, meButton } from './areas.js';
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
 import { insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
@@ -17,7 +17,7 @@ import { registerWorker, pushState, enablePush, disablePush, syncSubscription, p
 
 const view = document.getElementById('view');
 const state = {
-  me: null, isAdmin: false, full: false, lodging: false, maintenance: true, area: null, route: { name: 'calendario' },
+  me: null, isAdmin: false, maintenance: true, areas: new Set(), managesPeople: false, area: null, chrome: '', route: { name: 'calendario' },
   month: null, selected: null, person: null,
   monthTasks: [], list: [], quotes: [], houses: [], house: null, people: [], report: null,
   suppliers: [], supplier: null, spending: null,
@@ -26,7 +26,7 @@ const state = {
 };
 
 const PAGES = ['calendario', 'tarefas', 'orcamentos', 'fornecedores', 'casas', 'pessoas', 'conta', 'boas-vindas'];
-const ADMIN_ONLY = ['pessoas', 'relatorio', 'gastos'];
+const ADMIN_ONLY = ['relatorio', 'gastos'];
 const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Casas', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
 // Páginas que ficam debaixo de outro separador da barra de navegação.
 const NAV_OF = {
@@ -35,10 +35,9 @@ const NAV_OF = {
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
   'rh-trabalhador': 'rh-trabalhadores',
 };
-// Acesso de que cada página precisa: a frota e os Recursos Humanos só o acesso total; os alojamentos, o acesso total ou o
-// acesso aos alojamentos; a conta, nenhum; as outras são da manutenção, que a conta só dos alojamentos não tem.
-const accessFor = name => (name.startsWith('frota') || isHR(name) ? 'full' : name.startsWith('alojamentos') ? 'lodging' : ['conta', 'boas-vindas'].includes(name) ? null : 'maintenance');
-// Página de entrada: a da primeira área da conta (o calendário ou, na conta só dos alojamentos, o painel dos alojamentos).
+// Área de que cada página precisa (a Conta e as Pessoas não são de nenhuma; as Pessoas são para quem gere as pessoas).
+const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));
+// Página de entrada: a da primeira área da conta (o calendário ou, sem a manutenção, o painel da primeira área).
 const homeArea = () => areasFor(state)[0] || 'manutencao';
 const home = () => AREAS[homeArea()].home;
 
@@ -68,10 +67,11 @@ async function loadMe() {
   state.me = await api('/me');
   // Pessoas por ordem alfabética portuguesa ("Élton" antes de "Guilherme"), as ativas primeiro.
   state.me.users.sort(byPerson);
-  state.isAdmin = state.me.user.role === 'admin';
-  state.full = Boolean(state.me.user.full_access);
-  state.lodging = Boolean(state.me.user.lodging);
-  state.maintenance = state.me.user.maintenance !== false;
+  const u = state.me.user;
+  state.isAdmin = u.role === 'admin';
+  state.maintenance = u.maintenance !== false;
+  state.areas = new Set([...(state.maintenance ? ['manutencao'] : []), ...(u.areas || [])]);
+  state.managesPeople = Boolean(u.people);
   state.loadedAt = Date.now();
 }
 
@@ -113,11 +113,15 @@ function draw() {
   document.title = `${title} · Gestão HD Properties`;
 }
 
-// Cabeçalho e barra de separadores da área atual (só mudam quando se muda de área).
+// Cabeçalho e barra de separadores da área atual (só mudam quando se muda de área ou de acessos), com a Conta e as Pessoas.
 function drawChrome(area) {
-  if (area === state.area) return;
+  const key = JSON.stringify([area, [...state.areas], state.isAdmin, state.managesPeople, state.me.user.name, state.me.user.color]);
+  if (key === state.chrome) return;
+  state.chrome = key;
   state.area = area;
-  // Os separadores das áreas só aparecem a quem tem mais do que a manutenção.
+  document.getElementById('appLinks').innerHTML = String(appLinks(state));
+  document.getElementById('meSlot').innerHTML = String(meButton(state));
+  // Os separadores das áreas só aparecem a quem tem mais do que uma área.
   const many = areasFor(state).length > 1;
   document.body.classList.toggle('has-areas', many);
   document.body.dataset.area = area;
@@ -138,14 +142,14 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
   // Ainda a arrancar (sem se saber quem entrou): o arranque abre depois a página do endereço atual.
   if (!state.me) return;
   const next = parseRoute();
-  // Quem tem acesso aos alojamentos marca lá as verificações: as da manutenção levam para lá.
-  const fullHash = state.lodging && fullRouteOf(next);
+  // Quem tem a Conformidade e seguros marca lá as verificações: as da manutenção levam para lá.
+  const fullHash = state.areas.has('conformidade') && fullRouteOf(next);
   if (fullHash) { history.replaceState(null, '', `#${fullHash}`); return show({ keepScroll, noLoad }); }
   if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = home(); return; }
-  // A frota é só para quem tem acesso total, os alojamentos também para quem tem acesso a eles, e a manutenção para todos
-  // menos a conta só dos alojamentos.
-  const need = accessFor(next.name);
-  if (need && !state[need]) { location.hash = home(); return; }
+  if (next.name === 'pessoas' && !state.managesPeople) { location.hash = home(); return; }
+  // Cada área só para quem tem acesso a ela.
+  const need = areaFor(next.name);
+  if (need && !state.areas.has(need)) { location.hash = home(); return; }
   // Filtros e separadores dentro da página: só se volta a desenhar, sem pedir os dados outra vez.
   if (noLoad && next.name === state.route.name && next.id === state.route.id) { draw(); return; }
   const changed = next.name !== state.route.name || next.id !== state.route.id;

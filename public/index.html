@@ -18,7 +18,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="areabar"><div class="wrap"><nav class="area-tabs" aria-label="Áreas" data-areas></nav></div></div>
+  <div class="areabar"><div class="wrap"><nav class="area-tabs" aria-label="Áreas" data-areas></nav><nav class="app-links" id="appLinks" aria-label="Conta e pessoas"></nav></div></div>
   <div class="wrap bar">
     <a class="brand" href="#calendario" id="brand" aria-label="Gestão HD Properties, ir para o início">
       <img src="/logo.webp" alt="HD Properties">
@@ -30,13 +30,9 @@
       <a class="navlink" href="#tarefas" data-nav="tarefas"><svg class="ico sm"><use href="#i-list"/></svg>Tarefas</a>
       <a class="navlink" href="#orcamentos" data-nav="orcamentos"><svg class="ico sm"><use href="#i-file"/></svg>Orçamentos</a>
       <a class="navlink" href="#casas" data-nav="casas"><svg class="ico sm"><use href="#i-home"/></svg>Casas</a>
-      <a class="navlink" href="#relatorio" data-nav="relatorio" hidden><svg class="ico sm"><use href="#i-chart"/></svg>Relatório</a>
-      <a class="navlink" href="#pessoas" data-nav="pessoas" hidden><svg class="ico sm"><use href="#i-users"/></svg>Pessoas</a>
-      <a class="navlink" href="#conta" data-nav="conta"><svg class="ico sm"><use href="#i-user"/></svg>Conta</a>
     </nav>
-    <div class="top-actions" id="topActions">
-      <button class="btn btn-primary" type="button" data-action="new-task" aria-label="Nova tarefa"><svg class="ico"><use href="#i-plus"/></svg><span>Nova tarefa</span></button>
-    </div>
+    <div class="top-actions" id="topActions"></div>
+    <div class="me-slot" id="meSlot"></div>
   </div>
 </header>
 
@@ -47,7 +43,6 @@
   <a href="#tarefas" data-nav="tarefas"><svg class="ico"><use href="#i-list"/></svg>Tarefas</a>
   <a href="#orcamentos" data-nav="orcamentos"><svg class="ico"><use href="#i-file"/></svg>Orçamentos</a>
   <a href="#casas" data-nav="casas"><svg class="ico"><use href="#i-home"/></svg>Casas</a>
-  <a href="#conta" data-nav="conta"><svg class="ico"><use href="#i-user"/></svg>Conta</a>
 </nav>
 
 <div id="modalRoot"></div>

@@ -1,8 +1,8 @@
-// Recursos Humanos (só com acesso total): trabalhadores e consultas de medicina do trabalho, e os avisos por email.
+// Recursos Humanos (só com acesso a esta área): trabalhadores e consultas de medicina do trabalho, e os avisos por email.
 // A idade, a próxima consulta e o estado de cada trabalhador calculam-se com public/js/rh/regras.js (no browser e nos avisos).
 // Cada consulta está marcada (por fazer), feita ou não feita; só as feitas contam para a próxima.
 import { json, body, bad, notFound } from '../http.js';
-import { mustFull } from '../roles.js';
+import { mustArea } from '../roles.js';
 import { str, required, date, time, oneOf, id } from '../validate.js';
 import { emails } from '../fleet/validate.js';
 import { todayLisbon, addDays, fmtDate } from '../../public/js/dates.js';
@@ -12,7 +12,6 @@ import { hrSettings, publicHRSettings, recentLog, noticeEmail } from './avisos.j
 import { sendMail } from '../fleet/emails.js';
 import { setSetting } from '../fleet/settings.js';
 
-const NO_ACCESS = 'Só uma conta com acesso total pode ver e alterar os Recursos Humanos.';
 const MAX_BATCH = 90; // a D1 aceita no máximo 100 valores por consulta
 const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
@@ -119,7 +118,7 @@ async function examOr404(db, eid) {
 }
 
 export function registerHR(api) {
-  const full = fn => ctx => { mustFull(ctx.user, NO_ACCESS); return fn(ctx); };
+  const full = fn => ctx => { mustArea(ctx.user, 'rh'); return fn(ctx); };
   const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
 
   // Tudo o que os ecrãs precisam (são poucas dezenas de trabalhadores): os trabalhadores, incluindo quem saiu, e as consultas.

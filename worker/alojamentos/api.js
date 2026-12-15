@@ -1,9 +1,9 @@
 // Alojamentos: casas novas, verificação de cada casa, número de registo AL e notas do alojamento.
-// Quem tem acesso aos alojamentos (o acesso total, ou dado à parte) vê e marca tudo (área Alojamentos); as outras contas
-// da equipa e da administração da manutenção veem e marcam só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
+// Quem tem acesso à Conformidade e seguros vê e marca tudo (nessa área); as outras contas da equipa e da administração
+// da manutenção veem e marcam só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
 // public/js/alojamentos/regras.js.
 import { json, body, bad, notFound, forbidden } from '../http.js';
-import { hasLodging, mustLodging, onlyLodging } from '../roles.js';
+import { hasArea, mustArea, hasMaintenance } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
 import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
@@ -55,7 +55,7 @@ const upsertChecks = (db, rows) => insertMany(db, 'INSERT INTO house_checks (hou
 export async function saveChecks(db, user, b) {
   const item = ITEM[b?.item];
   if (!item) throw bad('Escolha o que verificar.');
-  if (!canMark(hasLodging(user), item.key)) throw forbidden('Só uma conta com acesso aos alojamentos pode marcar a documentação.');
+  if (!canMark(hasArea(user, 'conformidade'), item.key)) throw forbidden('Só uma conta com acesso à conformidade pode marcar a documentação.');
   const ids = [...new Set((Array.isArray(b.houses) ? b.houses : []).map(id))];
   if (!ids.length) throw bad('Escolha pelo menos uma casa.');
   if (ids.length > MAX_HOUSES) throw bad(`Escolha no máximo ${MAX_HOUSES} casas de cada vez.`);
@@ -135,7 +135,7 @@ export function registerLodging(api) {
   // Tudo o que as páginas dos alojamentos precisam: casas, verificações, apólices (com o número de documentos),
   // renovações, últimas mudanças e nomes das pessoas. As páginas dos seguros usam os mesmos dados.
   api.get('/api/alojamentos', async ({ db, env, ctx, url, user }) => {
-    mustLodging(user);
+    mustArea(user, 'conformidade');
     const [houses, checks, policies, renewals, recent, users, s] = await Promise.all([
       db.all('SELECT id, name, zone, address, active, al_number, al_notes FROM houses'),
       db.all('SELECT house_id, item, status, note FROM house_checks'),
@@ -150,14 +150,14 @@ export function registerLodging(api) {
     return json({ today: todayLisbon(), houses, checks, policies, renewals, recent, users, settings: publicInsuranceSettings(s) });
   });
 
-  // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção (sem isso para a conta só dos alojamentos).
+  // Ficha de uma casa: histórico das verificações e o que está em curso na manutenção (sem isso para quem não tem a manutenção).
   api.get('/api/alojamentos/casas/:id', async ({ db, user, params }) => {
-    mustLodging(user);
+    mustArea(user, 'conformidade');
     const h = await houseOr404(db, params.id);
     const [log, maintenance] = await Promise.all([
       db.all(`SELECT l.id, l.item, l.kind, l.from_value, l.to_value, l.batch, l.created_at, u.name AS user_name
         FROM house_check_log l LEFT JOIN users u ON u.id = l.user_id WHERE l.house_id = ? ORDER BY l.id DESC LIMIT 80`, h.id),
-      onlyLodging(user) ? null : db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ? AND status = 'aberta') AS open_tasks,
+      !hasMaintenance(user) ? null : db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ? AND status = 'aberta') AS open_tasks,
         (SELECT COUNT(*) FROM quotes WHERE house_id = ? AND status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes`, h.id, h.id, ...OPEN_STAGES),
     ]);
     return json({ today: todayLisbon(), house: h, log, maintenance });
@@ -166,7 +166,7 @@ export function registerLodging(api) {
   // Nova casa a partir dos alojamentos: entra na mesma lista de casas da manutenção, com as mesmas regras
   // (nome único, zona escrita como as que já existem), e já com o número de registo e as notas do alojamento.
   api.post('/api/alojamentos/casas', async ({ db, req, user }) => {
-    mustLodging(user);
+    mustArea(user, 'conformidade');
     const b = await body(req);
     const row = {
       name: houseName(b.name), zone: await zoneInput(db, b.zone), address: houseAddress(b.address),
@@ -180,7 +180,7 @@ export function registerLodging(api) {
   // Dados da casa: número de registo AL e notas do alojamento; o nome, a zona e a morada também (são os mesmos na
   // manutenção). O que não vier (por exemplo, de uma página antiga ainda aberta, sem o nome) fica como estava.
   api.put('/api/alojamentos/casas/:id', async ({ db, req, user, params }) => {
-    mustLodging(user);
+    mustArea(user, 'conformidade');
     const h = await houseOr404(db, params.id);
     const b = await body(req);
     const row = { al_number: cleanAlNumber(b.al_number), al_notes: str(b.al_notes, 2000) };
@@ -194,7 +194,7 @@ export function registerLodging(api) {
 
   // «Tudo OK» numa casa (botão no quadro e nos cartões das casas e na ficha).
   api.post('/api/alojamentos/casas/:id/tudo-ok', async ({ db, req, user, params }) => {
-    mustLodging(user);
+    mustArea(user, 'conformidade');
     return json(await markAllOk(db, user, params.id, await body(req)));
   });
 

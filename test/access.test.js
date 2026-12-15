@@ -1,70 +1,83 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accessOf, hasFull, mustFull, hasLodging, mustLodging, onlyLodging, lodgingPath, publicUser } from '../worker/roles.js';
+import { hasMaintenance, hasArea, areasOf, isAdmin, managesPeople, mustArea, mustAdmin, mustManagePeople, canOpen, publicUser } from '../worker/roles.js';
 
-const equipa = { id: 4, role: 'equipa', full_access: 0, active: 1 };
-const admin = { id: 2, role: 'admin', full_access: 0, active: 1 };
-const total = { id: 1, role: 'admin', full_access: 1, active: 1 };
-const alojamentos = { id: 5, role: 'equipa', full_access: 0, lodging_access: 1, active: 1 };
+// Contas de exemplo: a manutenção (administração, equipa ou nenhuma), as outras áreas e a gestão das pessoas.
+const equipa = { id: 4, role: 'equipa', areas: '', people_admin: 0, active: 1 };
+const admin = { id: 2, role: 'admin', areas: '', people_admin: 0, active: 1 };
+const tudo = { id: 1, role: 'admin', areas: 'conformidade,frota,rh', people_admin: 1, active: 1 };
+const conformidade = { id: 5, role: 'nenhum', areas: 'conformidade', people_admin: 0, active: 1 };
+const equipaFrota = { id: 6, role: 'equipa', areas: 'frota', people_admin: 0, active: 1 };
+const soRh = { id: 7, role: 'nenhum', areas: 'rh', people_admin: 0, active: 1 };
 
-test('tipos de acesso: equipa, administração da manutenção e acesso total', () => {
-  assert.equal(accessOf(equipa), 'equipa');
-  assert.equal(accessOf(admin), 'admin');
-  assert.equal(accessOf(total), 'total');
-  // A marca de acesso total numa conta da equipa não vale nada: o acesso total é sempre também administração.
-  assert.equal(accessOf({ ...equipa, full_access: 1 }), 'equipa');
-  assert.equal(hasFull({ ...equipa, full_access: 1 }), false);
+test('manutenção: administração, equipa ou sem acesso', () => {
+  assert.equal(hasMaintenance(admin), true);
+  assert.equal(hasMaintenance(equipa), true);
+  assert.equal(hasMaintenance(conformidade), false);
+  assert.equal(hasMaintenance({ ...equipa, role: 'alojamentos' }), false); // um valor antigo não dá a manutenção
+  assert.equal(hasArea(equipa, 'manutencao'), true);
+  assert.equal(hasArea(conformidade, 'manutencao'), false);
+  assert.equal(isAdmin(admin), true);
+  assert.equal(isAdmin(equipa), false);
+  assert.throws(() => mustAdmin(equipa), e => e.status === 403);
+  assert.doesNotThrow(() => mustAdmin(admin));
 });
 
-test('só o acesso total entra na frota (e nos seguros)', () => {
-  assert.equal(hasFull(total), true);
-  assert.equal(hasFull(admin), false);
-  assert.throws(() => mustFull(admin), e => e.status === 403);
-  assert.throws(() => mustFull(equipa), e => e.status === 403);
-  assert.doesNotThrow(() => mustFull(total));
+test('as outras áreas vêm da lista da conta e só contam as que existem', () => {
+  assert.deepEqual(areasOf(tudo), ['conformidade', 'frota', 'rh']);
+  assert.deepEqual(areasOf({ areas: 'frota,xyz,,constructor,__proto__,rh' }), ['frota', 'rh']);
+  assert.deepEqual(areasOf({}), []);
+  assert.deepEqual(areasOf(null), []);
+  assert.equal(hasArea(equipaFrota, 'frota'), true);
+  assert.equal(hasArea(equipaFrota, 'rh'), false);
+  assert.throws(() => mustArea(equipaFrota, 'rh'), e => e.status === 403 && /Recursos Humanos/.test(e.message));
+  assert.throws(() => mustArea(equipa, 'conformidade'), e => e.status === 403 && /conformidade/.test(e.message));
+  assert.doesNotThrow(() => mustArea(tudo, 'conformidade'));
+  // A administração da manutenção não abre as outras áreas.
+  assert.throws(() => mustArea(admin, 'frota'), e => e.status === 403);
 });
 
-test('a aplicação recebe o acesso total como verdadeiro ou falso, sem dados a mais', () => {
-  const u = publicUser({ ...total, name: 'Teste', username: 'teste', color: 'azul', password_hash: 'x', salt: 'y' });
-  assert.equal(u.full_access, true);
-  assert.equal(publicUser(admin).full_access, false);
-  assert.equal('password_hash' in u, false);
-  assert.equal('salt' in u, false);
+test('gerir as pessoas é uma marca à parte das áreas', () => {
+  assert.equal(managesPeople(tudo), true);
+  assert.equal(managesPeople(admin), false);
+  assert.throws(() => mustManagePeople(admin), e => e.status === 403);
+  assert.doesNotThrow(() => mustManagePeople({ ...equipa, people_admin: 1 }));
 });
 
-test('o acesso aos alojamentos abre os alojamentos (e os seguros), mas não a frota', () => {
-  assert.equal(hasLodging(alojamentos), true);
-  assert.equal(hasLodging({ ...admin, lodging_access: 1 }), true);
-  assert.equal(hasLodging(total), true); // o acesso total inclui os alojamentos
-  assert.equal(hasLodging(admin), false);
-  assert.equal(hasLodging(equipa), false);
-  assert.doesNotThrow(() => mustLodging(alojamentos));
-  assert.throws(() => mustLodging(admin), e => e.status === 403);
-  assert.equal(hasFull(alojamentos), false);
-  assert.throws(() => mustFull(alojamentos), e => e.status === 403);
-  assert.equal(accessOf(alojamentos), 'equipa');
-  const u = publicUser({ ...alojamentos, name: 'Diana', username: 'diana', color: 'rosa' });
-  assert.equal(u.lodging, true);
-  assert.equal(u.full_access, false);
-  assert.equal(publicUser(admin).lodging, false);
-  assert.equal(publicUser(total).lodging, true);
+test('o que cada conta pode pedir ao servidor', () => {
+  const open = (u, list) => list.forEach(p => assert.equal(canOpen(u, p), true, `conta ${u.id}: ${p}`));
+  const shut = (u, list) => list.forEach(p => assert.equal(canOpen(u, p), false, `conta ${u.id}: ${p}`));
+  const always = ['/api/me', '/api/me/password', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test'];
+  const maintenance = ['/api/tasks', '/api/tasks/list', '/api/houses', '/api/houses/3', '/api/quotes', '/api/suppliers',
+    '/api/spending', '/api/report', '/ficheiros/7', '/api/me/x', '/api/alojamentosx', '/api/segurosx'];
+  const lodging = ['/api/alojamentos', '/api/alojamentos/casas/3', '/api/seguros', '/api/seguros/3/renovacoes', '/ficheiros/seguros/7'];
+  const fleet = ['/api/frota/overview', '/api/frota', '/ficheiros/frota/7'];
+  const hr = ['/api/rh', '/api/rh/trabalhadores'];
+  const people = ['/api/users', '/api/users/3/invite'];
+
+  open(tudo, [...always, ...maintenance, ...lodging, ...fleet, ...hr, ...people, '/api/verificacoes']);
+  open(conformidade, [...always, ...lodging, '/api/verificacoes']);
+  shut(conformidade, [...maintenance, ...fleet, ...hr, ...people]);
+  open(equipaFrota, [...always, ...maintenance, ...fleet, '/api/verificacoes']);
+  shut(equipaFrota, [...lodging, ...hr, ...people]);
+  open(soRh, [...always, ...hr]);
+  shut(soRh, [...maintenance, ...lodging, ...fleet, ...people, '/api/verificacoes']);
+  // A administração da manutenção não vê as pessoas; quem gere as pessoas vê-as, mesmo sem mais nada.
+  shut(admin, people);
+  open({ ...soRh, people_admin: 1 }, people);
+  // Caminhos parecidos não enganam a regra (o «frotas» não é a frota: fica com a manutenção).
+  assert.equal(canOpen(conformidade, '/api/frotas'), false);
+  assert.equal(canOpen(equipa, '/api/frotas'), true);
+  assert.equal(canOpen(equipa, '/api/usersx'), true);
+  assert.equal(canOpen(soRh, '/api/rhx'), false);
 });
 
-test('a conta só dos alojamentos: os alojamentos (com os seguros) e mais nada', () => {
-  const so = { id: 6, role: 'alojamentos', full_access: 0, lodging_access: 1, active: 1 };
-  assert.equal(accessOf(so), 'alojamentos');
-  assert.equal(onlyLodging(so), true);
-  assert.equal(onlyLodging(alojamentos), false); // a equipa com os alojamentos continua na manutenção
-  assert.equal(onlyLodging(total), false);
-  assert.equal(hasLodging(so), true);
-  assert.equal(hasFull(so), false);
-  assert.equal(publicUser(so).maintenance, false);
-  assert.equal(publicUser(alojamentos).maintenance, true);
-  assert.equal(publicUser(total).maintenance, true);
-  // O que pode pedir ao servidor.
-  for (const p of ['/api/me', '/api/me/password', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test', '/api/alojamentos',
-    '/api/alojamentos/casas/3', '/api/verificacoes', '/api/seguros', '/api/seguros/3/renovacoes', '/ficheiros/seguros/7']) assert.equal(lodgingPath(p), true, p);
-  for (const p of ['/api/tasks', '/api/tasks/list', '/api/houses', '/api/houses/3', '/api/quotes', '/api/suppliers', '/api/spending', '/api/report',
-    '/api/users', '/api/users/3/invite', '/api/frota/overview', '/ficheiros/7', '/ficheiros/frota/7', '/api/alojamentosx', '/api/segurosx',
-    '/api/me/x', '/ficheiros/seguros/x']) assert.equal(lodgingPath(p), false, p);
+test('a aplicação recebe só o que precisa sobre a conta', () => {
+  const u = publicUser({ ...tudo, name: 'Teste', username: 'teste', color: 'azul', pass: 'x', session_version: 3 });
+  assert.deepEqual(u, { id: 1, name: 'Teste', username: 'teste', role: 'admin', color: 'azul', active: true, maintenance: true,
+    areas: ['conformidade', 'frota', 'rh'], people: true });
+  const c = publicUser({ ...conformidade, name: 'Duarte', username: 'duarte', color: 'rosa' });
+  assert.equal(c.maintenance, false);
+  assert.deepEqual(c.areas, ['conformidade']);
+  assert.equal(c.people, false);
 });

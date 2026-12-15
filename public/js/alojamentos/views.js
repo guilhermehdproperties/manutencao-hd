@@ -1,4 +1,4 @@
-// Alojamentos (acesso total ou aos alojamentos): painel, casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
+// Conformidade e seguros (para quem tem essa área): painel, casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
 import { html, raw, icon, plural, norm, highlight, fmtDate } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { diffDays, todayLisbon } from '../dates.js';
@@ -182,13 +182,13 @@ function repeatedCard(d) {
 
 export function renderDashboard(d, rows) {
   if (!rows.length) {
-    return html`<div class="page-head"><div><span class="pill">Alojamentos</span><h1>Alojamentos</h1></div></div>
+    return html`<div class="page-head"><div><span class="pill">Conformidade e seguros</span><h1>Painel</h1></div></div>
     <div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>Acrescente a primeira casa. Fica também na manutenção.</p>
       <button class="btn btn-primary" type="button" data-action="a-new-house">${icon('plus')}Nova casa</button></div>`;
   }
   const policies = d.policies.filter(p => p.status === 'ativa').length;
   return html`<div class="page-head">
-    <div><span class="pill">Alojamentos</span><h1>Alojamentos</h1>
+    <div><span class="pill">Conformidade e seguros</span><h1>Painel</h1>
       <p class="sub">${plural(rows.length, 'casa', 'casas')} em alojamento local · ${plural(policies, 'apólice ativa', 'apólices ativas')}</p></div>
     <div class="actions">
       <a class="btn btn-ghost hide-tab" href="#alojamentos/casas">${icon('home')}Casas</a>
@@ -316,7 +316,7 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
   const noInsurer = rows.filter(r => r.insurance.policy && !insurerOf(r)).length;
   if (f.seguradora && f.seguradora !== NO_INSURER && !insurers.some(i => insurerKey(i.name) === f.seguradora)) f.seguradora = '';
   return html`<div class="page-head">
-    <div><span class="pill">Alojamentos</span><h1>Casas</h1>
+    <div><span class="pill">Conformidade e seguros</span><h1>Casas</h1>
       <p class="sub">Estado de cada casa: seguro, documentação e o que tem de estar na casa.</p></div>
     <div class="actions">
       <a class="btn btn-ghost hide-tab" href="#alojamentos/verificar">${icon('clipboard')}Verificar</a>
@@ -477,7 +477,7 @@ export function renderRecord(d, hd) {
   <div class="two">
     <div class="stack">
       <section class="card">
-        <div class="card-h"><h2>Documentação</h2><span class="meta">Só com acesso aos alojamentos</span></div>
+        <div class="card-h"><h2>Documentação</h2><span class="meta">Só com acesso à conformidade</span></div>
         <div class="crows">
           ${checkRow(r.h, ITEM.registo_al, r.checks.get('registo_al'), {
             task, sub: r.h.al_number ? `Nº ${r.h.al_number}` : 'Sem número de registo',

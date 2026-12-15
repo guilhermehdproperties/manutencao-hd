@@ -1,4 +1,4 @@
-// Páginas: calendário, tarefas, casas, pessoas, relatório e conta. Os orçamentos estão em views-quotes.js.
+// Páginas: calendário, tarefas, casas, pessoas e acessos, relatório e conta. Os orçamentos estão em views-quotes.js.
 import { html, icon, avatar, firstName, plural, fmtDate, timeOf, dateOfIso, highlight, modalHead } from './core.js';
 import { monthWeeks, monthOf, monthTitle, longDate, dayLabel, diffDays, addDays, WEEK_HEAD } from './dates.js';
 import { quoteCard, byStageOrder } from './views-quotes.js';
@@ -6,6 +6,7 @@ import { OPEN_STAGES } from './stages.js';
 import { filterHouses, filterActive, zonesOf, cleanZone, NO_ZONE } from './houses.js';
 import { checkRows } from './alojamentos/marcar.js';
 import { TEAM_ITEMS } from './alojamentos/regras.js';
+import { AREAS } from './areas.js';
 
 export const COLOR_NAMES = { azul: 'Azul', laranja: 'Laranja', roxo: 'Roxo', turquesa: 'Turquesa', rosa: 'Rosa', castanho: 'Castanho', amarelo: 'Amarelo', cinzento: 'Cinzento' };
 
@@ -189,7 +190,7 @@ export function renderHouses(s) {
   return html`<div class="page-head">
     <div><span class="pill">Casas</span><h1>Casas</h1><p class="sub">${sub}</p></div>
     <div class="actions">
-      ${s.lodging ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
+      ${s.areas.has('conformidade') ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
       <button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button>
     </div>
   </div>
@@ -225,12 +226,12 @@ export function renderHouse(s) {
   ${h.active ? houseChecksCard(s, h) : ''}`;
 }
 
-// O que tem de estar na casa (extintor, manta, sinais…): toda a gente vê e marca. Quem tem acesso aos alojamentos abre a ficha do alojamento.
+// O que tem de estar na casa (extintor, manta, sinais…): toda a gente vê e marca. Quem tem a área Conformidade e seguros abre a ficha da casa nessa área.
 function houseChecksCard(s, h) {
   const checks = new Map((s.house.checks || []).map(c => [c.item, c]));
   const done = TEAM_ITEMS.filter(k => checks.get(k)?.status).length;
   return html`<section class="card v-house" style="margin-top:16px">
-    <div class="card-h"><h2>Verificações</h2>${s.lodging
+    <div class="card-h"><h2>Verificações</h2>${s.areas.has('conformidade')
       ? html`<a class="link" href="#alojamentos/casa-${h.id}">Ficha do alojamento${icon('arrow-right', 'ico sm')}</a>`
       : html`<span class="meta">${done} de ${TEAM_ITEMS.length} verificados</span>`}</div>
     ${checkRows(h, checks, TEAM_ITEMS)}
@@ -239,29 +240,45 @@ function houseChecksCard(s, h) {
 
 /* ---------- pessoas (administração) ---------- */
 
-// Acessos de uma pessoa, para a lista e a página da conta.
-const accessNames = u => u.full_access ? ['Acesso total'] : u.maintenance === false ? ['Só os alojamentos']
-  : [u.role === 'admin' ? 'Administração da manutenção' : null, u.lodging ? 'Acesso aos alojamentos' : null].filter(Boolean);
+// Acessos de uma pessoa, em palavras: a manutenção (administração ou equipa), as outras áreas e a gestão das pessoas.
+export const accessNames = u => [
+  u.role === 'admin' ? 'Administração da manutenção' : u.maintenance ? 'Equipa da manutenção' : null,
+  ...OTHER_AREAS.filter(a => u.areas?.includes(a)).map(a => AREAS[a].label),
+  u.people ? 'Gere as pessoas' : null,
+].filter(Boolean);
+const OTHER_AREAS = Object.keys(AREAS).filter(a => a !== 'manutencao');
 
+// Quadro dos acessos: uma linha por pessoa e uma coluna por área (no telemóvel, um cartão por pessoa).
 export function renderPeople(s) {
   const status = u => !u.active ? html`<span class="st mute">Conta desativada</span>`
     : !u.has_password ? html`<span class="st warn">${u.invite_pending ? 'Convite por aceitar' : 'Convite expirado'}</span>`
     : html`<span class="st done">Conta ativa</span>`;
+  const yes = text => html`<span class="acc yes">${icon('check', 'ico sm')}${text ? html`<span>${text}</span>` : html`<span class="sr-only">Sim</span>`}</span>`;
+  const no = html`<span class="acc no"><span aria-hidden="true">—</span><span class="sr-only">Não</span></span>`;
+  const maintenance = u => u.role === 'admin' ? yes('Administração') : u.maintenance ? yes('Equipa') : no;
+  const managers = s.people.filter(u => u.active && u.people).length;
   return html`<div class="page-head">
-    <div><span class="pill">Pessoas</span><h1>Pessoas e acessos</h1><p class="sub">Cada pessoa entra com o seu nome de utilizador e a sua palavra-passe.</p></div>
+    <div><span class="pill">Pessoas</span><h1>Pessoas e acessos</h1><p class="sub">Cada pessoa entra com o seu nome de utilizador e a sua palavra-passe, e só vê as áreas que tiver aqui.</p></div>
     <div class="actions"><button class="btn btn-primary" type="button" data-action="new-person">${icon('plus')}Nova pessoa</button></div>
   </div>
-  <section class="card"><div class="people">${s.people.map(u => html`<div class="person${u.active ? '' : ' off'}">
-    ${avatar(u, 'lg')}
-    <div><div class="p-name">${u.name}${accessNames(u).map(a => html`<span class="st brand">${a}</span>`)}${status(u)}</div>
-      <div class="p-sub"><span>utilizador <code>${u.username}</code></span>
-        <span>${u.devices ? plural(u.devices, 'aparelho com notificações', 'aparelhos com notificações') : 'sem notificações'}</span>
-        ${u.maintenance === false ? '' : html`<span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>`}
-        ${u.last_login ? html`<span>última entrada a ${fmtDate(u.last_login.slice(0, 10))}</span>` : ''}</div></div>
-    <div class="p-act">${u.editable === false ? '' : html`
-      ${u.active ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="invite" data-id="${u.id}">${icon('send', 'ico sm')}${u.has_password ? 'Link para nova palavra-passe' : 'Enviar link'}</button>` : ''}
-      <button class="btn btn-ghost btn-sm" type="button" data-action="edit-person" data-id="${u.id}">${icon('pencil', 'ico sm')}Editar</button>`}
-    </div></div>`)}</div></section>`;
+  <section class="card"><div class="acc-wrap"><table class="acc-table">
+    <thead><tr><th scope="col">Pessoa</th><th scope="col">Manutenção</th>${OTHER_AREAS.map(a => html`<th scope="col">${AREAS[a].label}</th>`)}<th scope="col">Gere as pessoas</th><th scope="col"><span class="sr-only">Ações</span></th></tr></thead>
+    <tbody>${s.people.map(u => html`<tr class="${u.active ? '' : 'off'}">
+      <th scope="row"><div class="acc-who">${avatar(u, 'lg')}<div>
+        <div class="p-name">${u.name}${status(u)}</div>
+        <div class="p-sub"><span>utilizador <code>${u.username}</code></span>
+          <span>${u.devices ? plural(u.devices, 'aparelho com notificações', 'aparelhos com notificações') : 'sem notificações'}</span>
+          ${u.maintenance && u.open_tasks ? html`<span>${plural(u.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>` : ''}
+          ${u.last_login ? html`<span>última entrada a ${fmtDate(u.last_login.slice(0, 10))}</span>` : ''}</div></div></div></th>
+      <td data-label="Manutenção">${maintenance(u)}</td>
+      ${OTHER_AREAS.map(a => html`<td data-label="${AREAS[a].label}">${u.areas.includes(a) ? yes() : no}</td>`)}
+      <td data-label="Gere as pessoas">${u.people ? yes() : no}</td>
+      <td class="acc-act">
+        ${u.active ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="invite" data-id="${u.id}">${icon('send', 'ico sm')}${u.has_password ? 'Nova palavra-passe' : 'Enviar link'}</button>` : ''}
+        <button class="btn btn-ghost btn-sm" type="button" data-action="edit-person" data-id="${u.id}">${icon('pencil', 'ico sm')}Editar</button></td>
+    </tr>`)}</tbody></table></div>
+    <p class="acc-note">${managers === 1 ? 'Só uma pessoa gere as pessoas e os acessos.' : `${managers} pessoas gerem as pessoas e os acessos.`} As mudanças contam logo: quem perde uma área deixa de a ver no próximo pedido.</p>
+  </section>`;
 }
 
 /* ---------- relatório mensal (administração) ---------- */
@@ -381,9 +398,11 @@ export function installGuide(p) {
     <div class="modal-f"><button class="btn btn-ghost" type="button" data-close>Fechar</button></div>`;
 }
 // O que chega ao telemóvel: à conta só dos alojamentos, só os avisos dos seguros.
-const pushWhat = s => s.maintenance === false
-  ? 'um aviso 15 e 3 dias antes do fim de cada seguro e, depois, uma vez por semana até a renovação ser registada'
-  : 'um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa';
+// O que chega ao telemóvel: os avisos das tarefas (com a manutenção) e os dos seguros (com a Conformidade e seguros).
+const pushWhat = s => [
+  s.maintenance ? 'um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa' : null,
+  s.areas.has('conformidade') ? 'um aviso 15 e 3 dias antes do fim de cada seguro e, depois, uma vez por semana até a renovação ser registada' : null,
+].filter(Boolean).join('; e ') || 'os avisos da aplicação';
 
 function pushCard(s) {
   const p = s.push || { state: 'unsupported' };
@@ -403,16 +422,15 @@ function pushCard(s) {
 export function renderAccount(s, welcome = false) {
   const u = s.me.user;
   return html`${welcome ? html`<div class="welcome"><h2>Olá, ${firstName(u.name)}!</h2>
-    <p>A sua conta está pronta. Para receber ${s.maintenance === false ? 'os avisos dos seguros' : 'as tarefas'} no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
+    <p>A sua conta está pronta. Para receber ${s.maintenance ? 'as tarefas' : s.areas.has('conformidade') ? 'os avisos dos seguros' : 'os avisos'} no telemóvel, instale a aplicação no ecrã principal e ative as notificações.</p></div>` : ''}
   <div class="page-head"><div><span class="pill">Conta</span><h1>${u.name}</h1><p class="sub">Nome de utilizador <b>${u.username}</b>${accessNames(u).map(a => ` · ${a}`).join('')}</p></div>
-    <div class="actions"><button class="btn btn-ghost" type="button" data-action="logout">${icon('logout')}Sair</button></div></div>
+    <div class="actions">${s.managesPeople ? html`<a class="btn btn-ghost" href="#pessoas">${icon('users')}Pessoas e acessos</a>` : ''}<button class="btn btn-ghost" type="button" data-action="logout">${icon('logout')}Sair</button></div></div>
   <div class="stack">
     ${installCard(s.push || {})}
     ${pushCard(s)}
     <section class="card"><div class="card-h"><h2>Palavra-passe</h2></div><div class="card-b">
       <p class="big-note">A palavra-passe nunca sai deste aparelho: a aplicação envia só uma chave calculada a partir dela.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost" type="button" data-action="change-password">${icon('key', 'ico sm')}Mudar palavra-passe</button>
-      ${s.isAdmin ? html`<a class="btn btn-ghost" href="#pessoas">${icon('users', 'ico sm')}Pessoas e acessos</a><a class="btn btn-ghost" href="#relatorio">${icon('chart', 'ico sm')}Relatório mensal</a>` : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost" type="button" data-action="change-password">${icon('key', 'ico sm')}Mudar palavra-passe</button></div>
     </div></section>
   </div>`;
 }

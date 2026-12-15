@@ -1,4 +1,4 @@
-// Recursos Humanos (só com acesso total): #rh (painel), #rh/trabalhadores (lista), #rh/trabalhador-3 (ficha) e #rh/avisos
+// Recursos Humanos (para quem tem esta área): #rh (painel), #rh/trabalhadores (lista), #rh/trabalhador-3 (ficha) e #rh/avisos
 // (lembretes por email). Os dados vêm todos de /api/rh (são poucas dezenas de trabalhadores). Os botões têm o prefixo "h-".
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural, fmtDate } from '../core.js';
 import { buildWorkers, compareRows, ageAt, bookedOf, KINDS, SITUATIONS, EXAM_STATUS } from './regras.js';

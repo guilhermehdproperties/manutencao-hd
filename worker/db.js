@@ -162,11 +162,15 @@ async function migrate(D) {
 
 const columnsOf = async (D, table) => (await D.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
 
-// Colunas acrescentadas depois da primeira versão (acesso total, acesso aos alojamentos, zonas das casas, pipeline dos orçamentos, fornecedores,
-// faturas, tarefas ligadas, número de registo AL e notas do alojamento, estado, hora e local das consultas de medicina do trabalho).
-// Só se acrescenta; nada é apagado. Os estados antigos dos orçamentos passam para as fases novas.
+// Colunas acrescentadas depois da primeira versão (acesso total e acesso aos alojamentos, que deram lugar aos acessos por área,
+// zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas, número de registo AL e notas do alojamento,
+// estado, hora e local das consultas de medicina do trabalho). Só se acrescenta; nada é apagado.
+// Os estados antigos dos orçamentos passam para as fases novas.
 const ADDED = {
-  users: { full_access: 'INTEGER NOT NULL DEFAULT 0', lodging_access: 'INTEGER NOT NULL DEFAULT 0' },
+  users: {
+    full_access: 'INTEGER NOT NULL DEFAULT 0', lodging_access: 'INTEGER NOT NULL DEFAULT 0',
+    areas: "TEXT NOT NULL DEFAULT ''", people_admin: 'INTEGER NOT NULL DEFAULT 0',
+  },
   houses: { zone: 'TEXT', al_number: 'TEXT', al_notes: 'TEXT' },
   quotes: { supplier_id: 'INTEGER REFERENCES suppliers(id)', group_id: 'INTEGER', final_amount: 'REAL', paid_at: 'TEXT', stage_at: 'TEXT' },
   files: { kind: "TEXT NOT NULL DEFAULT 'orcamento'" },
@@ -174,11 +178,22 @@ const ADDED = {
   hr_exams: { status: "TEXT NOT NULL DEFAULT 'feita'", time: 'TEXT', place: 'TEXT' },
 };
 
+// Dados que passam para uma coluna quando ela é acrescentada (uma só vez, na mesma operação).
+const FILL = {
+  // Acessos por área: cada conta fica com o que tinha. O acesso total passa a ter todas as áreas e a gerir as pessoas;
+  // o acesso aos alojamentos passa a Conformidade e seguros; a conta só dos alojamentos fica sem a manutenção.
+  'users.areas': [`UPDATE users SET
+    areas = CASE WHEN role = 'admin' AND full_access = 1 THEN 'conformidade,frota,rh' WHEN lodging_access = 1 THEN 'conformidade' ELSE '' END,
+    people_admin = CASE WHEN role = 'admin' AND full_access = 1 THEN 1 ELSE 0 END,
+    role = CASE WHEN role IN ('admin', 'equipa') THEN role ELSE 'nenhum' END`],
+};
+
 async function migrateAfter(D) {
   const steps = [];
   for (const [table, cols] of Object.entries(ADDED)) {
     const have = await columnsOf(D, table);
-    for (const [col, type] of Object.entries(cols)) if (!have.includes(col)) steps.push(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+    const added = Object.keys(cols).filter(c => !have.includes(c));
+    steps.push(...added.map(c => `ALTER TABLE ${table} ADD COLUMN ${c} ${cols[c]}`), ...added.flatMap(c => FILL[`${table}.${c}`] || []));
   }
   steps.push(
     `CREATE INDEX IF NOT EXISTS quotes_group ON quotes(group_id)`,

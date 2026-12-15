@@ -10,11 +10,11 @@ import { ALL_OK_ITEMS } from '../public/js/alojamentos/regras.js';
 const env = { DB: fakeD1() };
 const db = await openDb(env);
 
-const person = async (name, role, full = 0, lodging = 0) => db.getRow('users', await db.insert('users', { name, username: name, role, full_access: full, lodging_access: lodging }));
+const person = async (name, role, areas = '') => db.getRow('users', await db.insert('users', { name, username: name, role, areas }));
 const equipa = await person('alex', 'equipa');
 const admin = await person('isabel', 'admin');
-const total = await person('guilherme', 'admin', 1);
-const diana = await person('diana', 'alojamentos', 0, 1);
+const total = await person('guilherme', 'admin', 'conformidade,frota,rh');
+const diana = await person('diana', 'nenhum', 'conformidade');
 
 const house = (name, active = 1) => db.insert('houses', { name, active });
 const mar = await house('Casa do Mar'), serra = await house('Casa da Serra'), velha = await house('Casa Velha', 0);
@@ -88,7 +88,7 @@ test('com a lista da pergunta, só mudam esses itens', async () => {
   }
 });
 
-test('só com acesso aos alojamentos; casas arquivadas ou que não existem são recusadas', async () => {
+test('só com a conformidade; casas arquivadas ou que não existem são recusadas', async () => {
   for (const user of [equipa, admin]) assert.equal((await allOk(serra, user)).status, 403, user.name);
   const archived = await allOk(velha, total);
   assert.deepEqual([archived.status, archived.data.error], [400, 'Esta casa foi arquivada entretanto. Atualize a página.']);

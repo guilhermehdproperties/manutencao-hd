@@ -1,4 +1,4 @@
-// Frota (só com acesso total): páginas #frota, #frota/veiculos, #frota/veiculo-3, #frota/prazos, #frota/historico
+// Frota (para quem tem esta área): páginas #frota, #frota/veiculos, #frota/veiculo-3, #frota/prazos, #frota/historico
 // e #frota/definicoes, os dados de cada uma e as ações dos botões (todas com o prefixo "f-").
 import { api, html, icon, toast, confirmDialog, fileUrl } from './core.js';
 import { renderPainel, renderVeiculos, rankDeadlines, setTileFilter, setVehicleFilter } from './dashboard.js';

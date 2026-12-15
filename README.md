@@ -9,7 +9,7 @@ Aplicação para organizar a manutenção das casas da HD Properties, pensada pa
 - **Casas:** a lista começa vazia. Acrescentam-se em *Casas* ou diretamente no formulário de uma tarefa ou de um orçamento.
 - **Notificações no telemóvel:** depois de instalada no ecrã principal, a aplicação avisa quando uma tarefa é atribuída, passada ou mudada de data (só às pessoas envolvidas) e às 8h do dia de cada tarefa por fazer. A administração recebe um aviso quando alguém conclui uma tarefa, no dia 1 de cada mês (relatório do mês anterior pronto), quando um orçamento fica por decidir e quando um trabalho fica feito (para pagar). Quem registou um orçamento é avisado quando é aprovado ou recusado, e recebe um lembrete se um pedido estiver há 7 dias sem resposta.
 - **Relatório mensal:** por pessoa, as tarefas feitas a tempo, feitas com atraso, não feitas e por fazer, e quantas vezes adiou tarefas. Consulta-se na aplicação e descarrega-se para o Excel ou em PDF.
-- **Contas por pessoa:** a administração cria as contas em *Pessoas* e envia a cada pessoa um link (válido 7 dias, de uso único) para escolher a palavra-passe.
+- **Contas por pessoa:** quem gere as pessoas cria as contas em *Pessoas* (no topo da aplicação), escolhe as áreas de cada pessoa (Manutenção, Frota, Conformidade e seguros, Recursos Humanos) e envia a cada pessoa um link (válido 7 dias, de uso único) para escolher a palavra-passe.
 
 ## Quem vê o quê
 
@@ -21,7 +21,8 @@ Aplicação para organizar a manutenção das casas da HD Properties, pensada pa
 | Fornecedores | Cria, altera e arquiva | Vê, cria e atualiza os contactos |
 | Gastos | Vê e descarrega | — |
 | Casas | Cria, altera e arquiva | Vê e cria |
-| Pessoas | Cria contas, envia links e desativa | — |
+
+*Pessoas* (contas e acessos de cada área) é só para quem gere as pessoas, tenha ou não a administração da manutenção.
 
 ## Instalar no telemóvel
 
@@ -37,7 +38,7 @@ Não há segredos para configurar: o segredo das sessões e as chaves das notifi
 ### Pôr online (uma vez)
 
 1. Na Cloudflare: **Workers & Pages → Create → Import a repository**, escolher `guilhermehdproperties/manutencao-hd` e carregar em **Deploy**.
-2. A primeira conta de administração é criada diretamente na base de dados, com um link para escolher a palavra-passe. Depois, as outras contas criam-se na aplicação, em *Pessoas*.
+2. A primeira conta é criada diretamente na base de dados (com a administração da manutenção, as outras áreas e a gestão das pessoas), com um link para escolher a palavra-passe. Depois, as outras contas criam-se na aplicação, em *Pessoas*.
 
 ## Segurança
 
