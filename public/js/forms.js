@@ -1,40 +1,23 @@
 // Janelas com formulários: tarefa, mudar data ou pessoa, detalhe com histórico, casa, pessoa, convite e palavra-passe.
 // As janelas dos orçamentos e dos fornecedores estão em forms-quotes.js.
-import { html, icon, api, toast, openModal, closeModal, modalHead, field, readForm, showFormError, busy, confirmDialog, avatar, firstName, norm, eur } from './core.js';
+import { html, icon, api, toast, openModal, closeModal, modalHead, field, readForm, showFormError, busy, confirmDialog, avatar, firstName, eur } from './core.js';
 import { longDate } from './dates.js';
 import { passwordKey } from './kdf.js';
 import { STAGES } from './stages.js';
 import { doneWhen, COLOR_NAMES } from './views.js';
 import { sortHouses, zonesOf } from './houses.js';
-import { AREAS } from './areas.js';
-
-const NEW_HOUSE = 'nova';
+import { AREAS, editsHouses } from './areas.js';
 
 /* ---------- casa dentro dos formulários ---------- */
 
-export function houseField(houses, value, { optional = false } = {}) {
-  const list = sortHouses(houses.filter(h => h.active || h.id === Number(value)));
-  const options = [['', optional ? 'Sem casa' : '— Escolha a casa —'], ...list.map(h => [h.id, h.name]), [NEW_HOUSE, '+ Nova casa…']];
-  return html`${field('Casa', 'house_id', { value: value ?? '', options, full: true })}
-    <div class="field full" id="newHouseBox" hidden><label for="f-new_house">Nome da nova casa</label><input id="f-new_house" name="new_house" autocomplete="off" maxlength="80"></div>`;
+// A casa escolhe-se da lista (as casas acrescentam-se só na página Alojamentos).
+export function houseField(s, value, { optional = false } = {}) {
+  const list = sortHouses(s.me.houses.filter(h => h.active || h.id === Number(value)));
+  const options = [['', optional ? 'Sem casa' : '— Escolha a casa —'], ...list.map(h => [h.id, h.name])];
+  const hint = editsHouses(s) ? 'Falta a casa? Acrescente-a primeiro em Alojamentos.' : 'Se faltar a casa, peça para a acrescentarem em Alojamentos.';
+  return field('Casa', 'house_id', { value: value ?? '', options, full: true, hint });
 }
-
-export function wireHouseField(modal) {
-  const sel = modal.querySelector('#f-house_id'), box = modal.querySelector('#newHouseBox');
-  sel.addEventListener('change', () => { box.hidden = sel.value !== NEW_HOUSE; if (!box.hidden) box.querySelector('input').focus(); });
-}
-
-// Cria a casa nova (se for o caso) e devolve o identificador da casa escolhida.
-export async function resolveHouse(d, s) {
-  if (d.house_id !== NEW_HOUSE) return d.house_id ? Number(d.house_id) : null;
-  const name = (d.new_house || '').trim();
-  if (!name) throw new Error('Escreva o nome da nova casa.');
-  const existing = s.me.houses.find(h => norm(h.name) === norm(name));
-  if (existing) return existing.id;
-  const { id } = await api('/houses', { method: 'POST', body: { name } });
-  s.me.houses.push({ id, name, zone: null, active: 1 });
-  return id;
-}
+export const houseIdOf = d => (d.house_id ? Number(d.house_id) : null);
 
 /* ---------- tarefas ---------- */
 
@@ -69,7 +52,7 @@ export function openTaskForm(s, { task = null, date = null, house = null, quote 
       <div class="form-grid">
         ${field('O que é preciso fazer', 'title', { value: task?.title ?? (quote ? `${quote.description} (${quote.supplier_name})`.slice(0, 160) : title), full: true, attrs: 'required maxlength="160" autocomplete="off"', placeholder: 'Ex.: Trocar a lâmpada da cozinha' })}
         ${assigneeField(s, initial, task?.assignee_id)}
-        ${houseField(s.me.houses, task?.house_id ?? house, { optional: true })}
+        ${houseField(s, task?.house_id ?? house, { optional: true })}
         ${field('Data', 'due_date', { type: 'date', value: task?.due_date || date || s.me.today, attrs: 'required' })}
         ${field('Hora (opcional)', 'due_time', { type: 'time', value: task?.due_time || '' })}
         ${field('Notas', 'notes', { type: 'textarea', value: task?.notes, full: true, placeholder: 'Detalhes, material necessário, contactos…' })}
@@ -80,7 +63,6 @@ export function openTaskForm(s, { task = null, date = null, house = null, quote 
       <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
       <button class="btn btn-primary" type="button" id="taskSave">${icon('check', 'ico sm')}${task ? 'Guardar' : 'Criar tarefa'}</button>
     </div>`, { submit: () => save() });
-  wireHouseField(m);
   const btn = m.querySelector('#taskSave');
   async function save() {
     try {
@@ -90,7 +72,7 @@ export function openTaskForm(s, { task = null, date = null, house = null, quote 
       if (!d.due_date) throw new Error('Escolha a data.');
       await busy(btn, async () => {
         const assignee = assigneeBody(d.assignee_id);
-        const body = { title: d.title, assignee_id: assignee, house_id: await resolveHouse(d, s), due_date: d.due_date, due_time: d.due_time || null, notes: d.notes, ...(quote ? { quote_id: quote.id } : {}) };
+        const body = { title: d.title, assignee_id: assignee, house_id: houseIdOf(d), due_date: d.due_date, due_time: d.due_time || null, notes: d.notes, ...(quote ? { quote_id: quote.id } : {}) };
         const r = task ? await api(`/tasks/${task.id}`, { method: 'PUT', body }) : await api('/tasks', { method: 'POST', body });
         closeModal();
         toast(task ? 'Tarefa guardada.' : assignee === null ? 'Tarefa criada para todos.' : assignee !== s.me.user.id ? `Tarefa criada para ${firstName(nameOf(s, assignee))}.` : 'Tarefa criada.');
@@ -243,36 +225,61 @@ export function wireZonePicks(m) {
   });
 }
 
-export function openHouseForm(s, house, after) {
-  const m = openModal(html`${modalHead(house ? 'Editar casa' : 'Nova casa')}
+/**
+ * Janela de uma casa, a mesma em todas as áreas: nome, zona, morada, número de registo AL e notas.
+ * `houses`: as casas que a página tem (para as zonas que já existem); `focus`: o campo a mostrar primeiro;
+ * `archive`: com o botão Arquivar ou Reativar (só na página Alojamentos). Depois de guardar: after({ houseId, created }).
+ */
+export function openHouseForm(house, after, { houses = [], focus = '', archive = false } = {}) {
+  const m = openModal(html`${modalHead(house ? 'Editar casa' : 'Nova casa', 'A casa é a mesma na manutenção, na conformidade e nos seguros.')}
     <form class="modal-b" id="houseForm" novalidate>
       <div class="form-error" hidden></div>
       ${field('Nome da casa', 'name', { value: house?.name, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Casa da Praia' })}
-      ${zoneField(s.me.houses, house?.zone)}
+      ${zoneField(houses, house?.zone)}
       ${field('Morada (opcional)', 'address', { value: house?.address, attrs: 'maxlength="200"' })}
-      ${field('Notas (opcional)', 'notes', { type: 'textarea', value: house?.notes })}
+      ${field('Número de registo AL (opcional)', 'al_number', { value: house?.al_number || '', attrs: 'maxlength="40" autocomplete="off"', placeholder: 'Ex.: 12345/AL', hint: '«12345» ou «12345 AL» ficam «12345/AL».' })}
+      ${field('Notas (opcional)', 'notes', { type: 'textarea', value: house?.notes || '', attrs: 'maxlength="2000"', placeholder: 'Ex.: licença em nome do proprietário, onde fica a chave, contactos…' })}
     </form>
     <div class="modal-f">
-      ${house && s.isAdmin ? html`<button class="btn btn-danger left" type="button" id="hArchive">${icon(house.active ? 'archive' : 'undo', 'ico sm')}${house.active ? 'Arquivar' : 'Reativar'}</button>` : ''}
+      ${house && archive ? html`<button class="btn ${house.active ? 'btn-danger' : 'btn-ghost'} left" type="button" id="hArchive">${icon(house.active ? 'archive' : 'undo', 'ico sm')}${house.active ? 'Arquivar' : 'Reativar'}</button>` : ''}
       <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
       <button class="btn btn-primary" type="button" id="hSave">${icon('check', 'ico sm')}${house ? 'Guardar' : 'Criar casa'}</button>
     </div>`, { submit: () => save() });
   wireZonePicks(m);
+  const first = focus && m.querySelector(`[name="${focus}"]`);
+  if (first) {
+    if (matchMedia('(min-width: 861px)').matches) first.focus();
+    else first.scrollIntoView({ block: 'center' });
+  }
   const btn = m.querySelector('#hSave');
-  async function save(active = house ? Boolean(house.active) : true) {
+  async function save() {
     try {
       const d = readForm(m.querySelector('#houseForm'));
       if (!d.name) throw new Error('Escreva o nome da casa.');
       await busy(btn, async () => {
-        const r = house ? await api(`/houses/${house.id}`, { method: 'PUT', body: { ...d, active } }) : await api('/houses', { method: 'POST', body: d });
+        const r = house ? await api(`/houses/${house.id}`, { method: 'PUT', body: d }) : await api('/houses', { method: 'POST', body: d });
         closeModal();
-        toast(house ? (active === Boolean(house.active) ? 'Casa guardada.' : active ? 'Casa reativada.' : 'Casa arquivada.') : 'Casa criada.');
-        after({ houseId: house?.id ?? r.id });
+        toast(house ? 'Casa guardada.' : 'Casa criada.');
+        await after({ houseId: house?.id ?? r.id, created: !house });
       });
     } catch (e) { showFormError(e.message); }
   }
-  btn.addEventListener('click', () => save());
-  m.querySelector('#hArchive')?.addEventListener('click', () => save(!house.active));
+  btn.addEventListener('click', save);
+  m.querySelector('#hArchive')?.addEventListener('click', async e => {
+    const b = e.currentTarget, active = !house.active;
+    if (!active && !await confirmDialog({
+      title: `Arquivar ${house.name}?`, action: 'Arquivar', ico: 'archive',
+      text: 'A casa deixa de aparecer para escolher nas tarefas, nos orçamentos e nas verificações, e as apólices dela deixam de dar avisos. As tarefas, os orçamentos e o histórico ficam guardados, e pode voltar a usá-la em «Arquivadas».',
+    })) return;
+    try {
+      await busy(b, async () => {
+        await api(`/houses/${house.id}`, { method: 'PUT', body: { active } });
+        closeModal();
+        toast(active ? 'Casa reativada.' : 'Casa arquivada.');
+        await after({ houseId: house.id });
+      });
+    } catch (err) { toast(err.message, true); }
+  });
 }
 
 /* ---------- pessoas e acessos (só quem gere as pessoas) ---------- */

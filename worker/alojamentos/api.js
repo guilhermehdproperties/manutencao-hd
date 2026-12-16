@@ -1,16 +1,15 @@
-// Alojamentos: casas novas, verificação de cada casa, número de registo AL e notas do alojamento.
-// Quem tem acesso à Conformidade e seguros vê e marca tudo (nessa área); as outras contas da equipa e da administração
-// da manutenção veem e marcam só o que está na casa (Verificações, na manutenção). O estado de cada casa calcula-se no browser, com
-// public/js/alojamentos/regras.js.
+// Alojamentos: verificação de cada casa e histórico (as casas acrescentam-se e alteram-se na página Alojamentos, em
+// worker/api.js, que usa daqui o registo no histórico). Quem tem acesso à Conformidade e seguros vê e marca tudo (nessa área);
+// as outras contas da equipa e da administração da manutenção veem e marcam só o que está na casa (Verificações, na manutenção).
+// O estado de cada casa calcula-se no browser, com public/js/alojamentos/regras.js.
 import { json, body, bad, notFound, forbidden } from '../http.js';
 import { hasArea, mustArea, hasMaintenance } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
-import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark, cleanAlNumber } from '../../public/js/alojamentos/regras.js';
+import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark } from '../../public/js/alojamentos/regras.js';
 import { OPEN_STAGES } from '../../public/js/stages.js';
 import { insuranceSettings, publicInsuranceSettings } from '../seguros/avisos.js';
 import { setSetting } from '../fleet/settings.js';
-import { zoneInput, houseName, houseAddress, uniqueHouse } from '../houses.js';
 
 const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const MAX_HOUSES = 400;
@@ -33,15 +32,17 @@ function insertMany(db, head, tail, rows, perRow, rowSql = `(${marks(perRow)})`)
 }
 
 const logRows = (db, rows) => insertMany(db, 'INSERT INTO house_check_log (house_id, item, kind, from_value, to_value, user_id, batch)', '', rows, 7);
-// Casa acrescentada (na manutenção ou nos alojamentos): fica no histórico, com o nome que tinha.
+// Casa acrescentada (na página Alojamentos): fica no histórico, com o nome que tinha.
 export const houseCreatedLog = (db, hid, name, userId) => logRows(db, [[hid, null, 'criada', null, name, userId, crypto.randomUUID()]]);
-// Dados da casa que ficam no histórico quando mudam (o nome, a zona e a morada são os mesmos da manutenção).
-const HOUSE_LOG = { al_number: 'numero', al_notes: 'notas', name: 'nome', zone: 'zona', address: 'morada' };
-// O que mudou nos dados de uma casa (nos alojamentos ou na manutenção), numa só ação do histórico.
+// Dados da casa que ficam no histórico quando mudam. As notas antigas do alojamento (coluna al_notes, sempre vazia em
+// produção) juntaram-se às notas da casa; as linhas «notas» do histórico são agora as da casa.
+const HOUSE_LOG = { name: 'nome', zone: 'zona', address: 'morada', al_number: 'numero', notes: 'notas' };
+// O que mudou nos dados de uma casa, numa só ação do histórico; arquivar e voltar a usar também lá ficam.
 export function houseEditLogs(db, h, row, userId) {
   const batch = crypto.randomUUID();
   const rows = Object.keys(row).filter(k => HOUSE_LOG[k] && (h[k] ?? null) !== (row[k] ?? null))
     .map(k => [h.id, null, HOUSE_LOG[k], h[k] ?? null, row[k] ?? null, userId, batch]);
+  if ('active' in row && Boolean(row.active) !== Boolean(h.active)) rows.push([h.id, null, row.active ? 'reativada' : 'arquivada', null, null, userId, batch]);
   return rows.length ? logRows(db, rows) : [];
 }
 const upsertChecks = (db, rows) => insertMany(db, 'INSERT INTO house_checks (house_id, item, status, note, updated_by, updated_at)',
@@ -137,7 +138,7 @@ export function registerLodging(api) {
   api.get('/api/alojamentos', async ({ db, env, ctx, url, user }) => {
     mustArea(user, 'conformidade');
     const [houses, checks, policies, renewals, recent, users, s] = await Promise.all([
-      db.all('SELECT id, name, zone, address, active, al_number, al_notes FROM houses'),
+      db.all('SELECT id, name, zone, address, notes, active, al_number FROM houses'),
       db.all('SELECT house_id, item, status, note FROM house_checks'),
       db.all('SELECT p.*, (SELECT COUNT(*) FROM insurance_files f WHERE f.policy_id = p.id) AS files FROM insurance_policies p'),
       db.all('SELECT id, policy_id, start_date, end_date, premium, payer FROM insurance_renewals'),
@@ -163,34 +164,10 @@ export function registerLodging(api) {
     return json({ today: todayLisbon(), house: h, log, maintenance });
   });
 
-  // Nova casa a partir dos alojamentos: entra na mesma lista de casas da manutenção, com as mesmas regras
-  // (nome único, zona escrita como as que já existem), e já com o número de registo e as notas do alojamento.
-  api.post('/api/alojamentos/casas', async ({ db, req, user }) => {
-    mustArea(user, 'conformidade');
-    const b = await body(req);
-    const row = {
-      name: houseName(b.name), zone: await zoneInput(db, b.zone), address: houseAddress(b.address),
-      al_number: cleanAlNumber(b.al_number), al_notes: str(b.al_notes, 2000),
-    };
-    const hid = await uniqueHouse(() => db.insert('houses', row));
-    await db.batch(houseCreatedLog(db, hid, row.name, user.id));
-    return json({ id: hid }, 201);
-  });
-
-  // Dados da casa: número de registo AL e notas do alojamento; o nome, a zona e a morada também (são os mesmos na
-  // manutenção). O que não vier (por exemplo, de uma página antiga ainda aberta, sem o nome) fica como estava.
-  api.put('/api/alojamentos/casas/:id', async ({ db, req, user, params }) => {
-    mustArea(user, 'conformidade');
-    const h = await houseOr404(db, params.id);
-    const b = await body(req);
-    const row = { al_number: cleanAlNumber(b.al_number), al_notes: str(b.al_notes, 2000) };
-    if ('name' in b) row.name = houseName(b.name);
-    if ('zone' in b) row.zone = await zoneInput(db, b.zone);
-    if ('address' in b) row.address = houseAddress(b.address);
-    const logs = houseEditLogs(db, h, row, user.id);
-    if (logs.length) await uniqueHouse(() => db.batch([db.updateStmt('houses', h.id, row), ...logs]));
-    return json({ ok: true, house: { ...h, ...row } });
-  });
+  // Páginas abertas antes da página Alojamentos: as casas acrescentam-se e alteram-se agora em /api/houses.
+  const reload = () => { throw bad('A aplicação foi atualizada. Recarregue a página e tente outra vez.'); };
+  api.post('/api/alojamentos/casas', reload);
+  api.put('/api/alojamentos/casas/:id', reload);
 
   // «Tudo OK» numa casa (botão no quadro e nos cartões das casas e na ficha).
   api.post('/api/alojamentos/casas/:id/tudo-ok', async ({ db, req, user, params }) => {

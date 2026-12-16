@@ -4,7 +4,7 @@ import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
 import { str, required, oneOf, id } from './validate.js';
-import { MAINTENANCE, AREAS, COLORS, isAdmin, mustAdmin, hasArea, hasMaintenance, areasOf, managesPeople, mustManagePeople, publicUser } from './roles.js';
+import { MAINTENANCE, AREAS, COLORS, isAdmin, hasArea, hasMaintenance, mustArea, mustEditHouses, areasOf, managesPeople, mustManagePeople, publicUser } from './roles.js';
 import { todayLisbon } from '../public/js/dates.js';
 import { OPEN_STAGES } from '../public/js/stages.js';
 import { registerTasks, visibleTasksSql } from './api-tasks.js';
@@ -17,6 +17,7 @@ import { registerLodging, houseCreatedLog, houseEditLogs } from './alojamentos/a
 import { registerHR } from './rh/api.js';
 import { houseInput, uniqueHouse } from './houses.js';
 import { TEAM_ITEMS } from '../public/js/alojamentos/regras.js';
+import { houseCover } from '../public/js/seguros/regras.js';
 
 export const api = new Router();
 
@@ -152,7 +153,7 @@ api.post('/api/users/:id/invite', async ({ db, user, params, url }) => {
   return json({ username: u.username, invite_url: inviteUrl(url, await createInvite(db, u.id, user.id)) });
 });
 
-/* ---------- casas (as mesmas nos alojamentos: regras comuns em worker/houses.js) ---------- */
+/* ---------- casas: página Alojamentos (a mesma lista na manutenção, na conformidade e nos seguros) ---------- */
 
 async function houseOr404(db, hid) {
   const h = await db.getRow('houses', hid);
@@ -160,22 +161,31 @@ async function houseOr404(db, hid) {
   return h;
 }
 
-// Lista com o número de tarefas por fazer (as que a pessoa pode ver: as suas e as que são para todos)
-// e de orçamentos de cada casa (todos e em curso).
+// Todas as casas, para quem tem a manutenção ou a conformidade. Com a manutenção, também o número de tarefas por fazer
+// (as que a pessoa pode ver: as suas e as que são para todos) e de orçamentos (todos e em curso); com a conformidade, a
+// apólice do seguro obrigatório em uso (a que acaba mais tarde, como na ficha da casa).
 api.get('/api/houses', async ({ db, user }) => {
+  const maintenance = hasMaintenance(user), lodging = hasArea(user, 'conformidade');
   const own = isAdmin(user) ? '' : ' AND (t.assignee_id = ? OR t.assignee_id IS NULL)';
-  const rows = await db.all(`SELECT h.*,
+  const counts = !maintenance ? '' : `,
       (SELECT COUNT(*) FROM tasks t WHERE t.house_id = h.id AND t.status = 'aberta'${own}) AS open_tasks,
       (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id) AS quotes,
-      (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id AND q.status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes
-    FROM houses h ORDER BY h.active DESC, h.name COLLATE NOCASE`, ...(isAdmin(user) ? [] : [user.id]), ...OPEN_STAGES);
-  return json({ houses: rows });
+      (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id AND q.status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes`;
+  const today = todayLisbon();
+  const [rows, policies] = await Promise.all([
+    db.all(`SELECT h.id, h.name, h.zone, h.address, h.notes, h.al_number, h.active${counts}
+      FROM houses h ORDER BY h.active DESC, h.name COLLATE NOCASE`, ...(!maintenance ? [] : [...(isAdmin(user) ? [] : [user.id]), ...OPEN_STAGES])),
+    lodging ? db.all('SELECT id, house_id, type, status, start_date, end_date, auto_renew FROM insurance_policies') : [],
+  ]);
+  const houses = lodging ? rows.map(h => ({ ...h, policy_id: houseCover(h.id, policies, today).policy?.id ?? null })) : rows;
+  return json({ today, houses });
 });
 
+// Página da casa na manutenção: tarefas, orçamentos e o que está na casa (extintor, manta, sinais…), que toda a gente vê e marca.
 api.get('/api/houses/:id', async ({ db, user, params }) => {
+  mustArea(user, 'manutencao');
   const h = await houseOr404(db, id(params.id));
   const { sql, args } = visibleTasksSql(user, ['t.house_id = ?'], [h.id]);
-  // Verificações do que está na casa (extintor, manta, sinais…), que toda a gente vê e marca.
   const [tasks, quotes, checks] = await Promise.all([
     db.all(`${sql} ORDER BY t.status = 'feita', t.due_date DESC LIMIT 500`, ...args),
     quotesWithFiles(db, 'WHERE q.house_id = ?', [h.id]),
@@ -184,36 +194,27 @@ api.get('/api/houses/:id', async ({ db, user, params }) => {
   return json({ today: todayLisbon(), house: h, tasks, quotes, checks });
 });
 
-// Qualquer pessoa pode acrescentar uma casa (por exemplo, ao registar um orçamento). Fica no histórico dos alojamentos.
+// Casa nova (página Alojamentos). Fica no histórico da casa.
 api.post('/api/houses', async ({ db, req, user }) => {
+  mustEditHouses(user);
   const row = await houseInput(db, await body(req));
   const hid = await uniqueHouse(() => db.insert('houses', row));
   await db.batch(houseCreatedLog(db, hid, row.name, user.id));
   return json({ id: hid }, 201);
 });
 
+// Alterar os dados de uma casa, arquivá-la (`active: false`) ou voltar a usá-la (`active: true`). As casas não se apagam:
+// arquivadas, saem das listas de escolha e os seguros delas deixam de dar avisos, mas ficam com o histórico.
+// O que não vier fica como estava; o que mudar fica no histórico da casa.
 api.put('/api/houses/:id', async ({ db, req, user, params }) => {
-  mustAdmin(user);
+  mustEditHouses(user);
   const h = await houseOr404(db, id(params.id));
   const b = await body(req);
   const row = await houseInput(db, b, h);
-  // O nome, a zona e a morada que mudarem ficam também no histórico dos alojamentos.
-  await uniqueHouse(() => db.batch([db.updateStmt('houses', h.id, { ...row, active: b.active === false ? 0 : 1 }), ...houseEditLogs(db, h, row, user.id)]));
-  return json({ ok: true });
-});
-
-// Casas com tarefas, orçamentos, apólices de seguro ou verificações ficam arquivadas, para não se perder o histórico.
-api.delete('/api/houses/:id', async ({ db, user, params }) => {
-  mustAdmin(user);
-  const h = await houseOr404(db, id(params.id));
-  const used = await db.first(`SELECT (SELECT COUNT(*) FROM tasks WHERE house_id = ?) + (SELECT COUNT(*) FROM quotes WHERE house_id = ?)
-    + (SELECT COUNT(*) FROM insurance_policies WHERE house_id = ?) + (SELECT COUNT(*) FROM house_checks WHERE house_id = ?) AS n`, h.id, h.id, h.id, h.id);
-  if (used.n) {
-    await db.update('houses', h.id, { active: 0 });
-    return json({ archived: true });
-  }
-  await db.run('DELETE FROM houses WHERE id = ?', h.id);
-  return json({ deleted: true });
+  if (b && typeof b === 'object' && 'active' in b) row.active = b.active === false ? 0 : 1;
+  const logs = houseEditLogs(db, h, row, user.id);
+  if (logs.length) await uniqueHouse(() => db.batch([db.updateStmt('houses', h.id, row), ...logs]));
+  return json({ ok: true, house: { ...h, ...row } });
 });
 
 /* ---------- notificações ---------- */

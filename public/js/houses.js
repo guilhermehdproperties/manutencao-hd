@@ -1,4 +1,4 @@
-// Casas: ordem alfabética portuguesa, zonas e filtros da página das casas (usado no browser e nos testes).
+// Casas: ordem alfabética portuguesa, zonas e filtros da página Alojamentos (usado no browser e nos testes).
 import { norm } from './core.js';
 
 // "Atlântico Sul 2" antes de "Atlântico Sul 10"; acentos e maiúsculas não mudam a ordem.
@@ -30,7 +30,8 @@ export function zonesOf(houses) {
 
 export const emptyHouseFilter = () => ({ q: '', zone: '', tasks: false, quotes: false, archived: false });
 
-// Filtros da página das casas. As arquivadas só aparecem quando se pedem (e então só elas).
+// Filtros da página Alojamentos (pesquisa pelo nome, morada, zona ou número de registo). As arquivadas só aparecem quando
+// se pedem (e então só elas).
 export function filterHouses(houses, f) {
   const q = norm(f.q).trim();
   const zone = f.zone && f.zone !== NO_ZONE ? norm(cleanZone(f.zone)) : null;
@@ -38,7 +39,7 @@ export function filterHouses(houses, f) {
     && (!f.zone || (f.zone === NO_ZONE ? !cleanZone(h.zone) : norm(cleanZone(h.zone)) === zone))
     && (!f.tasks || h.open_tasks > 0)
     && (!f.quotes || h.open_quotes > 0)
-    && (!q || norm(`${h.name} ${h.address || ''} ${h.zone || ''}`).includes(q))));
+    && (!q || norm(`${h.name} ${h.address || ''} ${h.zone || ''} ${h.al_number || ''}`).includes(q))));
 }
 
 export const filterActive = f => Boolean(norm(f.q).trim() || f.zone || f.tasks || f.quotes);

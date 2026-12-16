@@ -72,7 +72,11 @@ test('cada área abre só para quem a tem, e as mudanças contam logo', async ()
   // Só a conformidade e os seguros.
   assert.equal(await status(bruno, '/api/alojamentos'), 200);
   assert.equal(await status(bruno, '/api/seguros/definicoes'), 200);
-  for (const p of ['/api/frota/overview', '/api/rh', '/api/tasks/list', '/api/houses', '/api/users']) assert.equal(await status(bruno, p), 403, p);
+  for (const p of ['/api/frota/overview', '/api/rh', '/api/tasks/list', '/api/users']) assert.equal(await status(bruno, p), 403, p);
+  // A lista das casas (página Alojamentos) é também da conformidade; a página de cada casa na manutenção não.
+  assert.equal(await status(bruno, '/api/houses'), 200);
+  const casa = await db.insert('houses', { name: 'Casa do Teste' });
+  assert.equal(await status(bruno, `/api/houses/${casa}`), 403);
   const me = (await call('GET', '/api/me', bruno)).data.user;
   assert.deepEqual([me.maintenance, me.areas, me.people], [false, ['conformidade'], false]);
   // A equipa da manutenção com a frota e os RH, que também gere as pessoas.

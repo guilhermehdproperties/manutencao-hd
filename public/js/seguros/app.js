@@ -74,8 +74,12 @@ function redrawHouses() {
 
 export const insuranceActions = {
   'i-new': async el => {
-    try { const d = await ready(); openPolicyForm({ houses: d.houses, policies: d.policies, house: el.dataset.house ? Number(el.dataset.house) : null }, after); }
-    catch (err) { toast(err.message, true); }
+    try {
+      const house = el.dataset.house ? Number(el.dataset.house) : null;
+      // Uma casa acabada de acrescentar ou de reativar (na página Alojamentos) pode ainda não estar nos dados carregados.
+      const d = house && !store.data?.houses.some(h => h.id === house && h.active) ? await loadStore() : await ready();
+      openPolicyForm({ houses: d.houses, policies: d.policies, house }, after);
+    } catch (err) { toast(err.message, true); }
   },
   'i-edit': async () => {
     try { const d = await ready(); openPolicyForm({ houses: d.houses, policies: d.policies, policy: current() }, after); }

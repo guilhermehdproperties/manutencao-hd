@@ -2,7 +2,7 @@
 // #alojamentos/verificar e #alojamentos/verificar/extintor. Os seguros (#alojamentos/seguros, …/apolices, …/apolice-3,
 // …/custos, …/definicoes) estão em seguros/app.js. Verificações da manutenção (equipa e administração da manutenção):
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
-import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural } from '../core.js';
+import { api, toast, confirmDialog, busy, closeModal, showFormError, plural } from '../core.js';
 import { store, loadStore, rebuild, patchChecks } from './store.js';
 import { ITEM, STATUS, buildHouses, itemProgress, toMarkOk } from './regras.js';
 import { renderItems, renderItemPage, filterIds, itemList, statusChips, bulkBar, progressBar, progressText, emptyItemFilter, openMarkModal, openNoteModal } from './marcar.js';
@@ -10,7 +10,7 @@ import {
   renderDashboard, renderHousesPage, houseResults, stateChips, filtersToggle, housesCsv, emptyHousesFilter, renderRecord, allOkQuestion, allOkDone,
 } from './views.js';
 import { INSURANCE_ROUTES, loadInsurance, drawInsurance, insuranceTitle, showCover } from '../seguros/app.js';
-import { zoneField, wireZonePicks } from '../forms.js';
+import { openHouseForm } from '../forms.js';
 
 const lod = {
   record: null, // ficha aberta: { house, log, maintenance }
@@ -103,7 +103,7 @@ export function drawLodging(r) {
   }
 }
 
-const TITLES = { alojamentos: 'Conformidade e seguros', 'alojamentos-casas': 'Casas da conformidade', 'alojamentos-verificar': 'Verificar', verificacoes: 'Verificações' };
+const TITLES = { alojamentos: 'Conformidade e seguros', 'alojamentos-casas': 'Conformidade das casas', 'alojamentos-verificar': 'Verificar', verificacoes: 'Verificações' };
 
 export function lodgingTitle(r) {
   if (INSURANCE_ROUTES.includes(r.name)) return insuranceTitle(r);
@@ -219,45 +219,16 @@ function noteFor(houses, it, note, sub, focus) {
   });
 }
 
-// Nova casa, ou os dados de uma casa (na ficha). A casa é a mesma da manutenção: o nome, a zona e a morada
-// mudam também lá. `focus`: o campo a mostrar primeiro (o número de registo, ou as notas do alojamento).
-function houseModal(h = null, focus = '') {
-  const m = openModal(html`${modalHead(h ? 'Dados da casa' : 'Nova casa', h ? 'O nome, a zona e a morada são os mesmos na manutenção.' : 'A casa fica também na manutenção, com o mesmo nome.')}
-    <form class="modal-b" id="alForm" novalidate>
-      <div class="form-error" hidden></div>
-      ${field('Nome da casa', 'name', { value: h?.name, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: Casa da Praia' })}
-      ${zoneField(store.data?.houses || [], h?.zone)}
-      ${field('Morada (opcional)', 'address', { value: h?.address, attrs: 'maxlength="200"' })}
-      ${field('Número de registo (RNAL)', 'al_number', { value: h?.al_number || '', attrs: 'maxlength="40" autocomplete="off"', placeholder: 'Ex.: 12345/AL', hint: '«12345» ou «12345 AL» ficam «12345/AL».' })}
-      ${field('Notas do alojamento', 'al_notes', { type: 'textarea', value: h?.al_notes || '', attrs: 'maxlength="2000"', placeholder: 'Ex.: licença em nome do proprietário, contactos, o que ficou combinado…' })}
-    </form>
-    <div class="modal-f">
-      <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
-      <button class="btn btn-primary" type="button" id="alSave">${icon('check', 'ico sm')}${h ? 'Guardar' : 'Criar casa'}</button>
-    </div>`, { submit: () => save() });
-  wireZonePicks(m);
-  const first = focus && m.querySelector(`[name="${focus}"]`);
-  if (first) {
-    if (matchMedia('(min-width: 861px)').matches) first.focus();
-    else first.scrollIntoView({ block: 'center' });
-  }
-  const btn = m.querySelector('#alSave');
-  async function save() {
-    try {
-      const d = readForm(m.querySelector('#alForm'));
-      if (!d.name) throw new Error('Escreva o nome da casa.');
-      await busy(btn, async () => {
-        const r = await api(h ? `/alojamentos/casas/${h.id}` : '/alojamentos/casas', { method: h ? 'PUT' : 'POST', body: d });
-        closeModal();
-        toast(h ? 'Dados guardados.' : 'Casa criada.');
-        // A lista das casas da manutenção (tarefas, orçamentos) também passa a ter a casa como ficou.
-        await hooks.reloadMe?.();
-        if (h) await show({ keepScroll: true });
-        else go(`alojamentos/casa-${r.id}`);
-      });
-    } catch (err) { showFormError(err.message); }
-  }
-  btn.addEventListener('click', save);
+// Dados da casa (na ficha): a mesma janela da página Alojamentos e da manutenção, sem arquivar. `focus`: o campo a mostrar
+// primeiro (o número de registo ou as notas).
+function editHouse(focus = '') {
+  const h = lod.record?.house;
+  if (!h) return;
+  openHouseForm(h, async () => {
+    // A lista das casas das tarefas e dos orçamentos também passa a ter a casa como ficou.
+    await hooks.reloadMe?.();
+    await show({ keepScroll: true });
+  }, { houses: store.data?.houses || [], focus });
 }
 
 export const lodgingActions = {
@@ -344,8 +315,7 @@ export const lodgingActions = {
   'a-houses': el => { lod.housesFilter = { ...emptyHousesFilter(), state: el.dataset.state || '' }; go('alojamentos/casas'); },
   'a-ins': el => { showCover(el.dataset.state); go('alojamentos/seguros'); },
   // Casas: nova casa (a mesma lista da manutenção). Ficha: dados da casa, a abrir no número de registo ou nas notas.
-  'a-new-house': () => houseModal(),
-  'a-edit-house': el => { if (lod.record?.house) houseModal(lod.record.house, el.dataset.focus); },
+  'a-edit-house': el => editHouse(el.dataset.focus),
 };
 
 /* ---------- campos (chamados pelos eventos da aplicação) ---------- */

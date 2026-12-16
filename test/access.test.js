@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasMaintenance, hasArea, areasOf, isAdmin, managesPeople, mustArea, mustAdmin, mustManagePeople, canOpen, publicUser } from '../worker/roles.js';
+import { hasMaintenance, hasArea, areasOf, isAdmin, managesPeople, mustArea, mustAdmin, mustManagePeople, editsHouses, mustEditHouses, canOpen, publicUser } from '../worker/roles.js';
 
 // Contas de exemplo: a manutenção (administração, equipa ou nenhuma), as outras áreas e a gestão das pessoas.
 const equipa = { id: 4, role: 'equipa', areas: '', people_admin: 0, active: 1 };
@@ -48,20 +48,23 @@ test('o que cada conta pode pedir ao servidor', () => {
   const open = (u, list) => list.forEach(p => assert.equal(canOpen(u, p), true, `conta ${u.id}: ${p}`));
   const shut = (u, list) => list.forEach(p => assert.equal(canOpen(u, p), false, `conta ${u.id}: ${p}`));
   const always = ['/api/me', '/api/me/password', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test'];
-  const maintenance = ['/api/tasks', '/api/tasks/list', '/api/houses', '/api/houses/3', '/api/quotes', '/api/suppliers',
-    '/api/spending', '/api/report', '/ficheiros/7', '/api/me/x', '/api/alojamentosx', '/api/segurosx'];
+  const maintenance = ['/api/tasks', '/api/tasks/list', '/api/quotes', '/api/suppliers',
+    '/api/spending', '/api/report', '/ficheiros/7', '/api/me/x', '/api/alojamentosx', '/api/segurosx', '/api/housesx', '/api/houses/3/x'];
+  // Página Alojamentos (a lista das casas): para quem tem a manutenção ou a conformidade.
+  const houses = ['/api/houses', '/api/houses/3'];
   const lodging = ['/api/alojamentos', '/api/alojamentos/casas/3', '/api/seguros', '/api/seguros/3/renovacoes', '/ficheiros/seguros/7'];
   const fleet = ['/api/frota/overview', '/api/frota', '/ficheiros/frota/7'];
   const hr = ['/api/rh', '/api/rh/trabalhadores'];
   const people = ['/api/users', '/api/users/3/invite'];
 
-  open(tudo, [...always, ...maintenance, ...lodging, ...fleet, ...hr, ...people, '/api/verificacoes']);
-  open(conformidade, [...always, ...lodging, '/api/verificacoes']);
+  open(tudo, [...always, ...maintenance, ...houses, ...lodging, ...fleet, ...hr, ...people, '/api/verificacoes']);
+  open(conformidade, [...always, ...houses, ...lodging, '/api/verificacoes']);
   shut(conformidade, [...maintenance, ...fleet, ...hr, ...people]);
-  open(equipaFrota, [...always, ...maintenance, ...fleet, '/api/verificacoes']);
+  open(equipaFrota, [...always, ...maintenance, ...houses, ...fleet, '/api/verificacoes']);
   shut(equipaFrota, [...lodging, ...hr, ...people]);
   open(soRh, [...always, ...hr]);
-  shut(soRh, [...maintenance, ...lodging, ...fleet, ...people, '/api/verificacoes']);
+  shut(soRh, [...maintenance, ...houses, ...lodging, ...fleet, ...people, '/api/verificacoes']);
+  shut({ ...soRh, areas: 'frota' }, houses);
   // A administração da manutenção não vê as pessoas; quem gere as pessoas vê-as, mesmo sem mais nada.
   shut(admin, people);
   open({ ...soRh, people_admin: 1 }, people);
@@ -70,6 +73,17 @@ test('o que cada conta pode pedir ao servidor', () => {
   assert.equal(canOpen(equipa, '/api/frotas'), true);
   assert.equal(canOpen(equipa, '/api/usersx'), true);
   assert.equal(canOpen(soRh, '/api/rhx'), false);
+});
+
+test('casas: acrescentam, alteram e arquivam a administração da manutenção e quem tem a conformidade', () => {
+  assert.equal(editsHouses(admin), true);
+  assert.equal(editsHouses(conformidade), true);
+  assert.equal(editsHouses({ ...equipa, areas: 'conformidade' }), true);
+  assert.equal(editsHouses(equipa), false);
+  assert.equal(editsHouses(equipaFrota), false);
+  assert.equal(editsHouses(soRh), false);
+  assert.throws(() => mustEditHouses(equipa), e => e.status === 403 && /conformidade/.test(e.message));
+  assert.doesNotThrow(() => mustEditHouses(admin));
 });
 
 test('a aplicação recebe só o que precisa sobre a conta', () => {

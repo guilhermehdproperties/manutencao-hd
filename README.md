@@ -6,7 +6,7 @@ Aplicação para organizar a manutenção das casas da HD Properties, pensada pa
 - **Orçamentos (pipeline):** cada orçamento passa pelas fases **Pedido → Por decidir → Aprovado → Feito → Pago** (ou **Recusado**). No telemóvel aparecem em lista por fase; no computador, num quadro com uma coluna por fase. Vários orçamentos para o mesmo trabalho comparam-se lado a lado (o mais barato fica assinalado) e, ao aprovar um, os outros passam a recusados. Ao aprovar pode criar-se logo a tarefa de acompanhar o trabalho; a tarefa mostra o orçamento e tem o botão *Trabalho feito*. Cada orçamento guarda os documentos (orçamento, fatura ou outro) e o histórico de quem fez o quê.
 - **Fornecedores:** lista com especialidade, telefone e email, botões para ligar, WhatsApp (telemóveis) e email, e o histórico de orçamentos e o total pago a cada um.
 - **Gastos (administração):** o que foi pago em cada ano (pelo valor final da fatura), por mês, por casa e por fornecedor, o que está aprovado e ainda por pagar, e a folha para o Excel.
-- **Casas:** a lista começa vazia. Acrescentam-se em *Casas* ou diretamente no formulário de uma tarefa ou de um orçamento.
+- **Alojamentos:** a lista de todas as casas, no topo da aplicação (no telemóvel, no fim da barra de baixo), com a morada, a zona, o número de registo AL e as notas de cada casa e botões para a ficha da conformidade, a casa na manutenção e o seguro. As casas acrescentam-se e arquivam-se aqui (nunca se apagam); nas tarefas e nos orçamentos escolhem-se da lista.
 - **Notificações no telemóvel:** depois de instalada no ecrã principal, a aplicação avisa quando uma tarefa é atribuída, passada ou mudada de data (só às pessoas envolvidas) e às 8h do dia de cada tarefa por fazer. A administração recebe um aviso quando alguém conclui uma tarefa, no dia 1 de cada mês (relatório do mês anterior pronto), quando um orçamento fica por decidir e quando um trabalho fica feito (para pagar). Quem registou um orçamento é avisado quando é aprovado ou recusado, e recebe um lembrete se um pedido estiver há 7 dias sem resposta.
 - **Relatório mensal:** por pessoa, as tarefas feitas a tempo, feitas com atraso, não feitas e por fazer, e quantas vezes adiou tarefas. Consulta-se na aplicação e descarrega-se para o Excel ou em PDF.
 - **Contas por pessoa:** quem gere as pessoas cria as contas em *Pessoas* (no topo da aplicação), escolhe as áreas de cada pessoa (Manutenção, Frota, Conformidade e seguros, Recursos Humanos) e envia a cada pessoa um link (válido 7 dias, de uso único) para escolher a palavra-passe.
@@ -20,9 +20,9 @@ Aplicação para organizar a manutenção das casas da HD Properties, pensada pa
 | Orçamentos | Todos; aprova, recusa, marca como pago, corrige a fase, altera e apaga | Todos; regista pedidos e orçamentos, marca "Já chegou" e "Trabalho feito", junta documentos e altera os que registou |
 | Fornecedores | Cria, altera e arquiva | Vê, cria e atualiza os contactos |
 | Gastos | Vê e descarrega | — |
-| Casas | Cria, altera e arquiva | Vê e cria |
+| Alojamentos (casas) | Cria, altera e arquiva | Vê |
 
-*Pessoas* (contas e acessos de cada área) é só para quem gere as pessoas, tenha ou não a administração da manutenção.
+Quem tem a Conformidade e seguros também acrescenta, altera e arquiva casas em *Alojamentos*. *Pessoas* (contas e acessos de cada área) é só para quem gere as pessoas, tenha ou não a administração da manutenção.
 
 ## Instalar no telemóvel
 

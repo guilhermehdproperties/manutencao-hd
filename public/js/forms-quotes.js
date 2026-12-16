@@ -3,7 +3,7 @@
 import { html, icon, api, toast, openModal, closeModal, modalHead, field, readForm, showFormError, busy, confirmDialog, firstName, parseNum, eur, fmtDate } from './core.js';
 import { STAGES, FLOW } from './stages.js';
 import { stagePill, fileChip, FILE_KINDS, contactButtons, nextAction, waitingDays, shownAmount } from './views-quotes.js';
-import { houseField, wireHouseField, resolveHouse, assigneeField, assigneeBody, eventTime, openTaskForm } from './forms.js';
+import { houseField, houseIdOf, assigneeField, assigneeBody, eventTime, openTaskForm } from './forms.js';
 
 const NEW_SUPPLIER = 'novo';
 const moneyInput = n => n == null ? '' : String(n).replace('.', ',');
@@ -89,7 +89,7 @@ export function openQuoteForm(s, { quote = null, house = null, supplier = null, 
           <label><input type="radio" name="stage" value="por_decidir" checked><span><b>Sim, já tenho o orçamento</b><small>Fica por decidir e a administração recebe um aviso.</small></span></label>
           <label><input type="radio" name="stage" value="pedido"><span><b>Ainda não: pedi e estou à espera</b><small>Fica como pedido até o orçamento chegar.</small></span></label>
         </fieldset>`}
-        ${sameJob ? html`<input type="hidden" name="house_id" value="${sameJob.house_id}">` : houseField(s.me.houses, q?.house_id ?? house)}
+        ${sameJob ? html`<input type="hidden" name="house_id" value="${sameJob.house_id}">` : houseField(s, q?.house_id ?? house)}
         ${supplierField(s, q?.supplier_id ?? supplier)}
         ${field('Trabalho', 'description', { value: q?.description ?? sameJob?.description, full: true, attrs: 'required maxlength="300" autocomplete="off"', placeholder: 'Ex.: Substituição do esquentador' })}
         ${field(paidEdit ? 'Valor orçado (€)' : 'Valor (€)', 'amount', { value: moneyInput(q?.amount), attrs: 'inputmode="decimal" autocomplete="off"', placeholder: '0,00' })}
@@ -105,7 +105,6 @@ export function openQuoteForm(s, { quote = null, house = null, supplier = null, 
       <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
       <button class="btn btn-primary" type="button" id="qSave">${icon('check', 'ico sm')}${q ? 'Guardar' : 'Registar'}</button>
     </div>`, { submit: () => save() });
-  if (!sameJob) wireHouseField(m);
   wireSupplierField(m);
   const form = m.querySelector('#quoteForm');
 
@@ -136,7 +135,7 @@ export function openQuoteForm(s, { quote = null, house = null, supplier = null, 
       const files = pickedFiles(m);
       await busy(btn, async () => {
         const body = {
-          house_id: await resolveHouse(d, s), ...sup, description: d.description, amount, quote_date: d.quote_date || null, notes: d.notes,
+          house_id: houseIdOf(d), ...sup, description: d.description, amount, quote_date: d.quote_date || null, notes: d.notes,
           ...(q ? {} : { stage, same_job_as: sameJob?.id ?? null }),
           ...(paidEdit ? { final_amount: finalAmount, paid_at: d.paid_at || null } : {}),
         };

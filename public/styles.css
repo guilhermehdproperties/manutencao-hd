@@ -234,15 +234,34 @@ select.inline{height:42px;border:1px solid var(--line-2);border-radius:12px;padd
 .file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
 a.file:hover{border-color:var(--brand-line);color:var(--brand-ink)}
 mark{background:oklch(93% .08 95);color:inherit;border-radius:3px;padding:0 1px}
-.houses{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.hcard{all:unset;box-sizing:border-box;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px;display:grid;gap:10px;align-content:start}
-.hcard:hover{border-color:var(--line-2);box-shadow:var(--lift)}
-.hcard:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.hcard .h-top{display:flex;gap:12px;align-items:center}
-.hcard h3{font-size:16px;font-weight:600;overflow-wrap:anywhere}
-.hcard .h-addr{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-.hcard .h-stats{display:flex;gap:6px;flex-wrap:wrap}
-.hcard.archived{opacity:.6}
+/* Alojamentos: todas as casas (quadro no computador, cartões no telemóvel) */
+/* As colunas são as da lista (subgrid), para o cabeçalho e todas as linhas ficarem alinhados; os botões ocupam no máximo metade. */
+.hlist{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,.9fr) fit-content(50%);column-gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.hrow{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,.9fr) auto;grid-template-columns:subgrid;gap:6px 16px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}
+.hrow:first-child{border-top:0}
+.hr-head{padding:9px 18px;background:var(--sand);font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.hrow.new{animation:flash 1.6s ease-out}
+.hrow.archived .hr-main,.hrow.archived .hr-zone,.hrow.archived .hr-al{opacity:.7}
+.hr-main{display:grid;gap:3px;min-width:0;justify-items:start}
+.hr-main h3{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.hr-addr{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.hr-notes{max-width:100%;margin:0;font-size:12.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
+.hr-tags:empty{display:none}
+.hr-zone,.hr-al{display:flex;align-items:center;gap:5px;min-width:0;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+.hr-zone.none,.hr-al.none{color:var(--muted)}
+.hr-lbl{display:none}
+.hr-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+@media (max-width:860px){
+  .hlist{grid-template-columns:minmax(0,1fr);gap:10px;background:none;border:0;border-radius:0;overflow:visible}
+  .hr-head{display:none}
+  .hrow,.hrow:first-child{grid-template-columns:minmax(0,1fr);gap:6px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+  .hr-zone.none,.hr-al.none{display:none}
+  .hr-lbl{display:inline;color:var(--muted)}
+  .hr-lbl::after{content:":"}
+  .hr-notes{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+  .hr-acts{justify-content:flex-start;padding-top:4px}
+}
 .result-count{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px;font-size:13px;color:var(--muted)}
 .zone-picks{margin-top:2px}
 .zone-picks .chip{height:28px;padding:0 10px;font-size:12.5px}

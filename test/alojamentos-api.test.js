@@ -121,20 +121,23 @@ test('cada pessoa recebe o que pode ver', async () => {
   assert.ok(!page.data.checks.some(c => c.item === 'registo_al'));
 });
 
-test('número de registo e notas do alojamento, com histórico', async () => {
-  assert.equal((await call('PUT', `/api/alojamentos/casas/${mar}`, admin, { al_number: '1/AL' })).status, 403);
-  const r = await call('PUT', `/api/alojamentos/casas/${mar}`, total, { al_number: '12345 al', al_notes: 'Licença em nome do proprietário' });
+test('número de registo e notas da casa, com histórico', async () => {
+  assert.equal((await call('PUT', `/api/houses/${mar}`, equipa, { al_number: '1/AL' })).status, 403);
+  const r = await call('PUT', `/api/houses/${mar}`, total, { al_number: '12345 al', notes: 'Licença em nome do proprietário' });
   assert.equal(r.status, 200);
   const h = await db.getRow('houses', mar);
   assert.equal(h.al_number, '12345/AL');
-  assert.equal(h.al_notes, 'Licença em nome do proprietário');
+  assert.equal(h.notes, 'Licença em nome do proprietário');
   const card = await call('GET', `/api/alojamentos/casas/${mar}`, total);
   assert.deepEqual(card.data.log.slice(0, 2).map(x => x.kind).sort(), ['notas', 'numero']);
   assert.equal(card.data.log[0].user_name, 'guilherme');
 });
 
-test('apagar uma casa com verificações arquiva-a', async () => {
-  const r = await call('DELETE', `/api/houses/${serra}`, total);
-  assert.deepEqual(r.data, { archived: true });
+test('uma casa arquivada sai das verificações, com as marcas e o histórico guardados', async () => {
+  const before = (await rows()).filter(r => r.house_id === serra).length;
+  assert.ok(before > 0);
+  assert.equal((await call('PUT', `/api/houses/${serra}`, admin, { active: false })).status, 200);
   assert.equal((await db.getRow('houses', serra)).active, 0);
+  assert.ok(!(await call('GET', '/api/verificacoes', equipa)).data.houses.some(h => h.id === serra));
+  assert.equal((await rows()).filter(r => r.house_id === serra).length, before);
 });

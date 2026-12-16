@@ -1,4 +1,4 @@
-// Conformidade e seguros (para quem tem essa área): painel, casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
+// Conformidade e seguros (para quem tem essa área): painel, conformidade das casas (quadro no computador, cartões no telemóvel) e ficha de cada casa.
 import { html, raw, icon, plural, norm, highlight, fmtDate } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { diffDays, todayLisbon } from '../dates.js';
@@ -81,6 +81,8 @@ function changeText(r, names, houses) {
   const where = r.houses === 1 ? houses.get(r.house_id)?.name || 'uma casa' : plural(r.houses, 'casa', 'casas');
   const it = r.item && r.item === r.item_max ? ITEM[r.item] : null;
   if (r.kind === 'criada' && r.kind_max === 'criada') return html`<b>${who}</b> acrescentou a casa · ${where}`;
+  if (r.kind === 'arquivada' && r.kind_max === 'arquivada') return html`<b>${who}</b> arquivou a casa · ${where}`;
+  if (r.kind === 'reativada' && r.kind_max === 'reativada') return html`<b>${who}</b> voltou a usar a casa · ${where}`;
   if (!r.item && !r.item_max) return html`<b>${who}</b> alterou os dados da casa · ${where}`;
   if (it && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === r.to_value_max) return html`<b>${who}</b> marcou ${it.label}: ${statusLabel(r.to_value)} · ${where}`;
   if (it && r.kind === 'nota' && r.kind_max === 'nota') return html`<b>${who}</b> escreveu uma nota em ${it.label} · ${where}`;
@@ -183,8 +185,8 @@ function repeatedCard(d) {
 export function renderDashboard(d, rows) {
   if (!rows.length) {
     return html`<div class="page-head"><div><span class="pill">Conformidade e seguros</span><h1>Painel</h1></div></div>
-    <div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>Acrescente a primeira casa. Fica também na manutenção.</p>
-      <button class="btn btn-primary" type="button" data-action="a-new-house">${icon('plus')}Nova casa</button></div>`;
+    <div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>As casas acrescentam-se em Alojamentos e aparecem logo aqui, nos seguros e na manutenção.</p>
+      <a class="btn btn-primary" href="#casas">${icon('home')}Ir para Alojamentos</a></div>`;
   }
   const policies = d.policies.filter(p => p.status === 'ativa').length;
   return html`<div class="page-head">
@@ -316,11 +318,10 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
   const noInsurer = rows.filter(r => r.insurance.policy && !insurerOf(r)).length;
   if (f.seguradora && f.seguradora !== NO_INSURER && !insurers.some(i => insurerKey(i.name) === f.seguradora)) f.seguradora = '';
   return html`<div class="page-head">
-    <div><span class="pill">Conformidade e seguros</span><h1>Casas</h1>
-      <p class="sub">Estado de cada casa: seguro, documentação e o que tem de estar na casa.</p></div>
+    <div><span class="pill">Conformidade e seguros</span><h1>Conformidade</h1>
+      <p class="sub">Estado de cada casa: seguro, documentação e o que tem de estar na casa. As casas acrescentam-se e arquivam-se em <a class="link" href="#casas">Alojamentos</a>.</p></div>
     <div class="actions">
       <a class="btn btn-ghost hide-tab" href="#alojamentos/verificar">${icon('clipboard')}Verificar</a>
-      <button class="btn btn-primary" type="button" data-action="a-new-house">${icon('plus')}Nova casa</button>
     </div>
   </div>
   <div class="toolbar">
@@ -346,7 +347,7 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
 export function housesCsv(rows, f) {
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['Casa', 'Zona', 'Número de registo', 'Estado', 'Seguro', 'Seguro: fim do período', 'Titular do seguro', 'Seguradora',
-    ...ITEMS.filter(i => i.key !== 'seguro').map(i => i.label), 'Notas dos itens', 'Notas do alojamento'];
+    ...ITEMS.filter(i => i.key !== 'seguro').map(i => i.label), 'Notas dos itens', 'Notas'];
   const lines = [head.map(cell).join(';')];
   for (const r of filterRows(rows, f)) {
     const p = r.insurance.policy;
@@ -354,7 +355,7 @@ export function housesCsv(rows, f) {
     lines.push([
       r.h.name, cleanZone(r.h.zone), r.h.al_number, HOUSE_STATES[r.state].label, INSURANCE[r.insurance.state].label,
       p ? fmtDate(p.end_date) : '', p ? PAYERS[p.payer] : '', p ? String(p.insurer || '') : '',
-      ...ITEMS.filter(i => i.key !== 'seguro').map(i => statusLabel(r.checks.get(i.key)?.status)), notes, r.h.al_notes,
+      ...ITEMS.filter(i => i.key !== 'seguro').map(i => statusLabel(r.checks.get(i.key)?.status)), notes, r.h.notes,
     ].map(cell).join(';'));
   }
   return '﻿' + lines.join('\r\n');
@@ -412,13 +413,15 @@ function policiesCard(d, h) {
 
 // Dados da casa no histórico: [nome, o que se escreve quando ficou vazio]. O nome mostra também o que era antes.
 const LOG_KIND = {
-  numero: ['Nº de registo', 'apagado'], notas: ['Notas do alojamento', 'apagadas'],
+  numero: ['Nº de registo', 'apagado'], notas: ['Notas', 'apagadas'],
   zona: ['Zona', 'apagada'], morada: ['Morada', 'apagada'],
 };
 function logLine(l) {
   if (l.kind === 'estado') return html`<b>${ITEM[l.item]?.label || l.item}</b>: ${statusLabel(l.from_value)} → ${statusLabel(l.to_value)}`;
   if (l.kind === 'nota') return html`<b>${ITEM[l.item]?.label || l.item}</b>: ${l.to_value ? html`nota «${l.to_value}»` : 'nota apagada'}`;
   if (l.kind === 'criada') return html`<b>Casa acrescentada</b>`;
+  if (l.kind === 'arquivada') return html`<b>Casa arquivada</b>`;
+  if (l.kind === 'reativada') return html`<b>Casa reativada</b>`;
   if (l.kind === 'nome') return html`<b>Nome</b>: ${l.from_value} → ${l.to_value}`;
   const [label, empty] = LOG_KIND[l.kind] || [l.kind, 'apagado'];
   return html`<b>${label}</b>: ${l.to_value || empty}`;
@@ -460,7 +463,7 @@ export function renderRecord(d, hd) {
   const m = hd.maintenance;
   const task = Boolean(m);
   const docKeys = ITEMS.filter(i => i.group === 'doc' && !['seguro', 'registo_al'].includes(i.key)).map(i => i.key);
-  return html`<a class="back" href="#alojamentos/casas">${icon('arrow-left', 'ico sm')}Todas as casas</a>
+  return html`<a class="back" href="#alojamentos/casas">${icon('arrow-left', 'ico sm')}Conformidade</a>
   <div class="page-head" style="margin-top:12px">
     <div><span class="pill">Alojamento</span><h1>${r.h.name}</h1>
       <p class="sub">${[cleanZone(r.h.zone), r.h.al_number ? `Registo ${r.h.al_number}` : 'Sem número de registo', r.h.address].filter(Boolean).join(' · ')}</p>
@@ -472,7 +475,7 @@ export function renderRecord(d, hd) {
       <a class="btn btn-ghost" href="#casa-${r.h.id}">${icon('wrench')}Na manutenção</a>` : ''}
     </div>
   </div>
-  ${r.h.active ? stateNotice(r) : html`<div class="notice info">${icon('archive', 'ico sm')}<span>Casa arquivada: já não conta nos alojamentos. Para a voltar a usar, ${m ? 'edite-a na manutenção' : 'peça a quem gere a manutenção'}.</span></div>`}
+  ${r.h.active ? stateNotice(r) : html`<div class="notice info">${icon('archive', 'ico sm')}<span>Casa arquivada: já não conta na conformidade nem nos seguros. Para a voltar a usar, abra <a class="link" href="#casas">Alojamentos</a>, escolha «Arquivadas» e, nesta casa, Editar e Reativar.</span></div>`}
   ${rep ? html`<div class="notice warn">${icon('alert', 'ico sm')}<span>O número de registo ${r.h.al_number} também está em ${rep.filter(x => x.id !== h.id).map(x => x.name).join(', ')}. Confirme qual é o certo.</span></div>` : ''}
   <div class="two">
     <div class="stack">
@@ -495,8 +498,8 @@ export function renderRecord(d, hd) {
     <div class="stack">
       ${policiesCard(d, r.h)}
       <section class="card">
-        <div class="card-h"><h2>Notas do alojamento</h2><button class="btn btn-ghost btn-sm" type="button" data-action="a-edit-house" data-focus="al_notes">${icon('pencil', 'ico sm')}Editar</button></div>
-        <div class="card-b">${r.h.al_notes ? html`<div class="ins-notes" style="margin:0">${r.h.al_notes}</div>` : html`<p class="muted">Sem notas. Por exemplo: licença em nome do proprietário, contactos, o que ficou combinado.</p>`}</div>
+        <div class="card-h"><h2>Notas</h2><button class="btn btn-ghost btn-sm" type="button" data-action="a-edit-house" data-focus="notes">${icon('pencil', 'ico sm')}Editar</button></div>
+        <div class="card-b">${r.h.notes ? html`<div class="ins-notes" style="margin:0">${r.h.notes}</div>` : html`<p class="muted">Sem notas. Por exemplo: licença em nome do proprietário, onde fica a chave, contactos.</p>`}</div>
       </section>
       ${m ? html`<section class="card">
         <div class="card-h"><h2>Manutenção</h2><a class="link" href="#casa-${r.h.id}">Abrir a casa${icon('arrow-right', 'ico sm')}</a></div>

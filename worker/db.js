@@ -163,8 +163,9 @@ async function migrate(D) {
 const columnsOf = async (D, table) => (await D.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
 
 // Colunas acrescentadas depois da primeira versão (acesso total e acesso aos alojamentos, que deram lugar aos acessos por área,
-// zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas, número de registo AL e notas do alojamento,
-// estado, hora e local das consultas de medicina do trabalho). Só se acrescenta; nada é apagado.
+// zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas, número de registo AL e notas do alojamento
+// (al_notes, que passam para as notas da casa: ver migrateAfter), estado, hora e local das consultas de medicina do trabalho).
+// Só se acrescenta; nada é apagado.
 // Os estados antigos dos orçamentos passam para as fases novas.
 const ADDED = {
   users: {
@@ -205,6 +206,10 @@ async function migrateAfter(D) {
     `UPDATE quotes SET stage_at = COALESCE(updated_at, created_at) WHERE stage_at IS NULL`,
     `INSERT OR IGNORE INTO suppliers (name) SELECT DISTINCT supplier FROM quotes WHERE supplier_id IS NULL AND supplier IS NOT NULL`,
     `UPDATE quotes SET supplier_id = (SELECT s.id FROM suppliers s WHERE s.name = quotes.supplier) WHERE supplier_id IS NULL`,
+    // As notas do alojamento juntam-se às notas da casa (as mesmas em todo o lado) e a coluna antiga fica vazia: assim só
+    // passam uma vez, mesmo que as notas da casa se apaguem depois.
+    `UPDATE houses SET notes = CASE WHEN TRIM(COALESCE(notes, '')) = '' THEN TRIM(al_notes) ELSE notes || char(10) || char(10) || TRIM(al_notes) END,
+      al_notes = NULL WHERE TRIM(COALESCE(al_notes, '')) <> ''`,
   );
   await D.batch(steps.map(s => D.prepare(s)));
 }

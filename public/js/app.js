@@ -5,7 +5,7 @@ import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
 import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport, installGuide } from './views.js';
 import { emptyHouseFilter, compareText } from './houses.js';
-import { AREAS, APP_PAGES, areaOf, areaTabs, areasFor, navLinks, topActions, appLinks, meButton } from './areas.js';
+import { AREAS, APP_PAGES, areaOf, areaTabs, areasFor, navLinks, topActions, appLinks, meButton, seesHouses, editsHouses } from './areas.js';
 import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
 import { insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
@@ -22,12 +22,12 @@ const state = {
   monthTasks: [], list: [], quotes: [], houses: [], house: null, people: [], report: null,
   suppliers: [], supplier: null, spending: null,
   quoteFilter: { q: '', house: '', stage: 'curso' }, houseFilter: emptyHouseFilter(), supplierQuery: '',
-  push: null, flash: null, flashQuote: null, loadedAt: 0,
+  push: null, flash: null, flashQuote: null, flashHouse: null, loadedAt: 0,
 };
 
 const PAGES = ['calendario', 'tarefas', 'orcamentos', 'fornecedores', 'casas', 'pessoas', 'conta', 'boas-vindas'];
 const ADMIN_ONLY = ['relatorio', 'gastos'];
-const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Casas', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
+const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Alojamentos', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
 // Páginas que ficam debaixo de outro separador da barra de navegação.
 const NAV_OF = {
   casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos',
@@ -35,7 +35,8 @@ const NAV_OF = {
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
   'rh-trabalhador': 'rh-trabalhadores',
 };
-// Área de que cada página precisa (a Conta e as Pessoas não são de nenhuma; as Pessoas são para quem gere as pessoas).
+// Área de que cada página precisa (os Alojamentos, a Conta e as Pessoas não são de nenhuma; os Alojamentos são para quem tem
+// a manutenção ou a conformidade e as Pessoas para quem gere as pessoas).
 const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));
 // Página de entrada: a da primeira área da conta (o calendário ou, sem a manutenção, o painel da primeira área).
 const homeArea = () => areasFor(state)[0] || 'manutencao';
@@ -147,6 +148,7 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
   if (fullHash) { history.replaceState(null, '', `#${fullHash}`); return show({ keepScroll, noLoad }); }
   if (ADMIN_ONLY.includes(next.name) && !state.isAdmin) { location.hash = home(); return; }
   if (next.name === 'pessoas' && !state.managesPeople) { location.hash = home(); return; }
+  if (next.name === 'casas' && !seesHouses(state)) { location.hash = home(); return; }
   // Cada área só para quem tem acesso a ela.
   const need = areaFor(next.name);
   if (need && !state.areas.has(need)) { location.hash = home(); return; }
@@ -196,10 +198,15 @@ async function after(opts = {}) {
   state.flashQuote = null;
 }
 
-async function afterHouse(opts) {
-  await loadMe();
-  if (opts.houseId && state.route.name === 'casas') location.hash = `casa-${opts.houseId}`;
-  else show({ keepScroll: true });
+// Depois de acrescentar, alterar, arquivar ou reativar uma casa: a lista das casas das tarefas e dos orçamentos também muda.
+// Na página Alojamentos, a casa fica realçada (uma casa nova aparece com os filtros limpos).
+async function afterHouse({ houseId, created = false }) {
+  await loadMe().catch(() => {});
+  if (created) state.houseFilter = emptyHouseFilter();
+  state.flashHouse = houseId;
+  await show({ keepScroll: true });
+  state.flashHouse = null;
+  if (created) document.querySelector(`[data-house-row="${houseId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 const allTasks = () => [...state.monthTasks, ...state.list, ...(state.house?.tasks || [])];
@@ -297,8 +304,14 @@ const actions = {
     if (zone) zone.value = '';
     redrawHouses();
   },
-  'new-house': () => openHouseForm(state, null, afterHouse),
-  'edit-house': () => openHouseForm(state, state.house.house, afterHouse),
+  'new-house': () => { if (editsHouses(state)) openHouseForm(null, afterHouse, { houses: state.houses }); },
+  // Na página Alojamentos (com Arquivar e Reativar) ou na página da casa na manutenção.
+  'edit-house': el => {
+    if (!editsHouses(state)) return;
+    const onList = state.route.name === 'casas';
+    const h = onList ? state.houses.find(x => x.id === Number(el.dataset.id)) : state.house?.house;
+    if (h) openHouseForm(h, afterHouse, { houses: onList ? state.houses : state.me.houses, archive: onList });
+  },
   'new-person': () => openPersonForm(state, null, async () => { await loadMe(); show({ keepScroll: true }); }),
   'edit-person': el => openPersonForm(state, state.people.find(p => p.id === Number(el.dataset.id)), async () => { await loadMe(); show({ keepScroll: true }); }),
   invite: async el => {

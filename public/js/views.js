@@ -1,4 +1,5 @@
-// Páginas: calendário, tarefas, casas, pessoas e acessos, relatório e conta. Os orçamentos estão em views-quotes.js.
+// Páginas: calendário, tarefas, Alojamentos (todas as casas) e a página de cada casa na manutenção, pessoas e acessos,
+// relatório e conta. Os orçamentos estão em views-quotes.js.
 import { html, icon, avatar, firstName, plural, fmtDate, timeOf, dateOfIso, highlight, modalHead } from './core.js';
 import { monthWeeks, monthOf, monthTitle, longDate, dayLabel, diffDays, addDays, WEEK_HEAD } from './dates.js';
 import { quoteCard, byStageOrder } from './views-quotes.js';
@@ -6,7 +7,7 @@ import { OPEN_STAGES } from './stages.js';
 import { filterHouses, filterActive, zonesOf, cleanZone, NO_ZONE } from './houses.js';
 import { checkRows } from './alojamentos/marcar.js';
 import { TEAM_ITEMS } from './alojamentos/regras.js';
-import { AREAS } from './areas.js';
+import { AREAS, editsHouses } from './areas.js';
 
 export const COLOR_NAMES = { azul: 'Azul', laranja: 'Laranja', roxo: 'Roxo', turquesa: 'Turquesa', rosa: 'Rosa', castanho: 'Castanho', amarelo: 'Amarelo', cinzento: 'Cinzento' };
 
@@ -148,13 +149,39 @@ export function renderTasks(s) {
     <section class="card"><div class="tasks">${done.map(t => taskRow(t, s, { showDate: true }))}</div></section>` : ''}`;
 }
 
-/* ---------- casas ---------- */
+/* ---------- Alojamentos: todas as casas (fora das áreas; quadro no computador, cartões no telemóvel) ---------- */
 
-const zoneTag = h => cleanZone(h.zone) ? html`<span class="tag">${icon('pin', 'ico xs')}${cleanZone(h.zone)}</span>` : '';
+// Botões de cada casa, só os das partes a que a pessoa tem acesso: a ficha (conformidade), a página da casa na manutenção,
+// o seguro (a apólice em uso ou, sem ela, registar uma) e editar (com Arquivar e Reativar).
+function houseButtons(s, h) {
+  const lodging = s.areas.has('conformidade');
+  return html`${lodging ? html`<a class="btn btn-ghost btn-sm" href="#alojamentos/casa-${h.id}">${icon('check-circle', 'ico sm')}Ficha</a>` : ''}
+    ${s.areas.has('manutencao') ? html`<a class="btn btn-ghost btn-sm" href="#casa-${h.id}">${icon('wrench', 'ico sm')}Manutenção</a>` : ''}
+    ${!lodging ? '' : h.policy_id ? html`<a class="btn btn-ghost btn-sm" href="#alojamentos/apolice-${h.policy_id}">${icon('shield', 'ico sm')}Seguro</a>`
+      : h.active ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="i-new" data-house="${h.id}">${icon('shield', 'ico sm')}Registar seguro</button>` : ''}
+    ${editsHouses(s) ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="edit-house" data-id="${h.id}" aria-label="Editar ${h.name}">${icon('pencil', 'ico sm')}Editar</button>` : ''}`;
+}
+
+function houseRow(s, h, q) {
+  const zone = cleanZone(h.zone);
+  return html`<article class="hrow${h.active ? '' : ' archived'}${s.flashHouse === h.id ? ' new' : ''}" data-house-row="${h.id}">
+    <div class="hr-main"><h3>${highlight(h.name, q)}</h3>
+      ${h.address ? html`<span class="hr-addr">${highlight(h.address, q)}</span>` : ''}
+      ${h.notes ? html`<p class="hr-notes" title="${h.notes}">${h.notes}</p>` : ''}
+      <span class="hr-tags">${h.open_tasks ? html`<span class="st open">${plural(h.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>` : ''}${h.open_quotes ? html`<span class="st brand">${plural(h.open_quotes, 'orçamento em curso', 'orçamentos em curso')}</span>` : ''}${h.active ? '' : html`<span class="st mute">Arquivada</span>`}</span></div>
+    <div class="hr-zone${zone ? '' : ' none'}">${zone ? html`${icon('pin', 'ico xs')}${highlight(zone, q)}` : 'Sem zona'}</div>
+    <div class="hr-al${h.al_number ? '' : ' none'}">${h.al_number ? html`<span class="hr-lbl">Nº de registo</span>${highlight(h.al_number, q)}` : 'Sem número'}</div>
+    <div class="hr-acts">${houseButtons(s, h)}</div>
+  </article>`;
+}
 
 export function houseCards(s) {
   const f = s.houseFilter;
-  if (!s.houses.length) return html`<div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2><p>Acrescente as casas para lhes associar tarefas e orçamentos.</p><button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button></div>`;
+  if (!s.houses.length) {
+    return html`<div class="empty-big">${icon('home')}<h2>Ainda não há casas</h2>${editsHouses(s)
+      ? html`<p>Acrescente as casas para as usar nas tarefas, nos orçamentos, na conformidade e nos seguros.</p><button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button>`
+      : html`<p>As casas são acrescentadas pela administração da manutenção ou por quem trata da conformidade.</p>`}</div>`;
+  }
   const list = filterHouses(s.houses, f);
   const total = s.houses.filter(h => (f.archived ? !h.active : h.active)).length;
   if (!list.length) {
@@ -163,39 +190,35 @@ export function houseCards(s) {
   }
   return html`${filterActive(f) ? html`<p class="result-count">${list.length === total ? `${plural(total, 'casa', 'casas')}` : `${list.length} de ${plural(total, 'casa', 'casas')}`}
       <button class="link" type="button" data-action="house-clear">Limpar filtros</button></p>` : ''}
-    <div class="houses">${list.map(h => html`<a class="hcard${h.active ? '' : ' archived'}" href="#casa-${h.id}">
-    <span class="h-top"><span class="r-ico">${icon('home')}</span><span><h3>${highlight(h.name, f.q)}</h3>${h.address ? html`<span class="h-addr">${highlight(h.address, f.q)}</span>` : ''}</span></span>
-    <span class="h-stats">${zoneTag(h)}${h.open_tasks ? html`<span class="st open">${plural(h.open_tasks, 'tarefa por fazer', 'tarefas por fazer')}</span>` : ''}
-      ${h.open_quotes ? html`<span class="st brand">${plural(h.open_quotes, 'orçamento em curso', 'orçamentos em curso')}</span>` : ''}${h.active ? '' : html`<span class="st mute">Arquivada</span>`}</span>
-  </a>`)}</div>`;
+    <div class="hlist"><div class="hrow hr-head" aria-hidden="true"><span>Casa</span><span>Zona</span><span>Nº de registo</span><span></span></div>
+      ${list.map(h => houseRow(s, h, f.q))}</div>`;
 }
 
-// Botões de filtro: com tarefas por fazer, com orçamentos em curso e (se houver) arquivadas.
+// Botões de filtro: com tarefas por fazer e com orçamentos em curso (para quem tem a manutenção) e, se houver, arquivadas.
 export function houseChips(s) {
   const f = s.houseFilter;
   const archived = s.houses.filter(h => !h.active).length;
-  return html`<button class="chip" type="button" data-action="house-chip" data-key="tasks" aria-pressed="${f.tasks}">${icon('list', 'ico sm')}Com tarefas por fazer</button>
-    <button class="chip" type="button" data-action="house-chip" data-key="quotes" aria-pressed="${f.quotes}">${icon('file', 'ico sm')}Com orçamentos em curso</button>
+  return html`${s.areas.has('manutencao') ? html`<button class="chip" type="button" data-action="house-chip" data-key="tasks" aria-pressed="${f.tasks}">${icon('list', 'ico sm')}Com tarefas por fazer</button>
+    <button class="chip" type="button" data-action="house-chip" data-key="quotes" aria-pressed="${f.quotes}">${icon('file', 'ico sm')}Com orçamentos em curso</button>` : ''}
     ${archived ? html`<button class="chip" type="button" data-action="house-chip" data-key="archived" aria-pressed="${f.archived}">${icon('archive', 'ico sm')}Arquivadas (${archived})</button>` : ''}`;
 }
 
 export function renderHouses(s) {
   const f = s.houseFilter;
   const active = s.houses.filter(h => h.active);
+  // Sem casas arquivadas (por exemplo, depois de reativar a última), volta-se às casas em uso.
+  if (f.archived && active.length === s.houses.length) f.archived = false;
   const zones = zonesOf(active);
   const noZone = active.filter(h => !cleanZone(h.zone)).length;
   // Uma zona escolhida que deixou de existir (por exemplo, depois de mudar a zona da única casa) volta a "Todas".
   if (f.zone && f.zone !== NO_ZONE && !zones.some(z => z.zone === f.zone)) f.zone = '';
   const sub = active.length ? [plural(active.length, 'casa', 'casas'), zones.length ? plural(zones.length, 'zona', 'zonas') : null].filter(Boolean).join(' · ') : '';
   return html`<div class="page-head">
-    <div><span class="pill">Casas</span><h1>Casas</h1><p class="sub">${sub}</p></div>
-    <div class="actions">
-      ${s.areas.has('conformidade') ? '' : html`<a class="btn btn-ghost" href="#verificacoes">${icon('clipboard')}Verificações</a>`}
-      <button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button>
-    </div>
+    <div><span class="pill">Todas as casas</span><h1>Alojamentos</h1><p class="sub">${sub}</p></div>
+    ${editsHouses(s) ? html`<div class="actions"><button class="btn btn-primary" type="button" data-action="new-house">${icon('plus')}Nova casa</button></div>` : ''}
   </div>
   ${s.houses.length ? html`<div class="toolbar">
-    <label class="search">${icon('search')}<input id="houseSearch" type="search" value="${f.q}" placeholder="Pesquisar por nome, morada ou zona" aria-label="Pesquisar casas" autocomplete="off"></label>
+    <label class="search">${icon('search')}<input id="houseSearch" type="search" value="${f.q}" placeholder="Pesquisar por nome, morada, zona ou número" aria-label="Pesquisar casas" autocomplete="off"></label>
     <select class="inline" id="houseZone" aria-label="Zona"><option value="">Todas as zonas</option>
       ${zones.map(z => html`<option value="${z.zone}"${f.zone === z.zone ? ' selected' : ''}>${z.zone} (${z.n})</option>`)}
       ${noZone ? html`<option value="${NO_ZONE}"${f.zone === NO_ZONE ? ' selected' : ''}>Sem zona (${noZone})</option>` : ''}</select>
@@ -204,17 +227,18 @@ export function renderHouses(s) {
   <div id="houseResults">${houseCards(s)}</div>`;
 }
 
+// Página da casa na manutenção: orçamentos, tarefas e o que está na casa.
 export function renderHouse(s) {
   const { house: h, tasks, quotes } = s.house;
   const open = tasks.filter(t => !isDone(t));
-  return html`<a class="back" href="#casas">${icon('arrow-left', 'ico sm')}Todas as casas</a>
+  return html`<a class="back" href="#casas">${icon('arrow-left', 'ico sm')}Alojamentos</a>
   <div class="page-head" style="margin-top:12px">
     <div><span class="pill">Casa</span><h1>${h.name}</h1>${h.zone || h.address || h.notes ? html`<p class="sub">${[cleanZone(h.zone), h.address, h.notes].filter(Boolean).join(' · ')}</p>` : ''}
       ${h.active ? '' : html`<p class="sub"><span class="st mute">Arquivada</span></p>`}</div>
     <div class="actions">
       <button class="btn btn-ghost" type="button" data-action="new-quote" data-house="${h.id}">${icon('file')}Novo orçamento</button>
       <button class="btn btn-ghost" type="button" data-action="new-task" data-house="${h.id}">${icon('plus')}Nova tarefa</button>
-      ${s.isAdmin ? html`<button class="btn btn-ghost" type="button" data-action="edit-house" data-id="${h.id}">${icon('pencil')}Editar</button>` : ''}
+      ${editsHouses(s) ? html`<button class="btn btn-ghost" type="button" data-action="edit-house" data-id="${h.id}">${icon('pencil')}Editar</button>` : ''}
     </div>
   </div>
   <div class="two">

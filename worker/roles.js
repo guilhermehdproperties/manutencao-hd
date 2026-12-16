@@ -23,15 +23,23 @@ const NO_AREA = {
   rh: 'Esta conta não tem acesso aos Recursos Humanos.',
 };
 export function mustArea(u, area, msg = NO_AREA[area]) { if (!hasArea(u, area)) throw forbidden(msg); }
+// Casas (página Alojamentos): veem a lista quem tem a manutenção ou a conformidade; acrescentam, alteram e arquivam
+// a administração da manutenção e quem tem a conformidade (a mesma regra em public/js/areas.js).
+export const editsHouses = u => isAdmin(u) || hasArea(u, 'conformidade');
+export function mustEditHouses(u) {
+  if (!editsHouses(u)) throw forbidden('Só a administração da manutenção e quem tem acesso à conformidade podem acrescentar, alterar ou arquivar casas.');
+}
 export function mustAdmin(u) { if (!isAdmin(u)) throw forbidden(); }
 export function mustManagePeople(u) { if (!managesPeople(u)) throw forbidden('Só quem gere as pessoas pode ver e alterar as contas.'); }
 
 // Área de cada endereço do servidor: a entrada (worker/index.js) recusa logo o que a pessoa não tem. A sessão e as
-// notificações são de todos; as verificações das casas são da manutenção e da conformidade (a página Verificar grava por aí);
-// o resto (tarefas, orçamentos, casas, fornecedores, relatório e documentos dos orçamentos) é da manutenção.
+// notificações são de todos; a lista das casas (página Alojamentos) e as verificações das casas são da manutenção e da
+// conformidade (a página Verificar grava por aí); o resto (tarefas, orçamentos, página de cada casa na manutenção,
+// fornecedores, relatório e documentos dos orçamentos) é da manutenção.
 const PATHS = [
   [/^\/api\/(me|me\/password|push\/(subscribe|unsubscribe|test))$/, []],
   [/^\/api\/users(\/|$)/, ['pessoas']],
+  [/^\/api\/houses(\/\d+)?$/, ['manutencao', 'conformidade']],
   [/^\/(api|ficheiros)\/frota(\/|$)/, ['frota']],
   [/^\/api\/rh(\/|$)/, ['rh']],
   [/^\/(api\/(alojamentos|seguros)|ficheiros\/seguros)(\/|$)/, ['conformidade']],
