@@ -125,11 +125,14 @@ export default {
         ['avisos', () => morningReminders(db, env)],
         ['relatório', () => monthlyReportNotice(db, env, month => reportSummary(db, month))],
         ['pedidos', () => pedidoReminders(db, env)],
-        // Os lembretes da frota só saem depois de os dados da antiga aplicação serem trazidos (e nunca em repetido).
+        // Avisos por email da frota, dos seguros e dos RH: nos dias e a partir da hora escolhidos na página Avisos de cada
+        // área (worker/avisos.js). Os lembretes da frota só saem depois de os dados da antiga aplicação serem trazidos.
         ['frota', () => fleetReminders(db, env)],
-        // Seguros AL: 15 e 3 dias antes do fim de cada apólice e, depois, uma vez por semana até a renovação ser registada.
+        // Seguros AL: antes do fim de cada apólice (por omissão, 15 e 3 dias antes) e, depois, uma vez por semana até a
+        // renovação ser registada.
         ['seguros', () => insuranceReminders(db, env)],
-        // Medicina do trabalho: 30 e 7 dias antes da data de cada consulta e, depois, uma vez por semana até ser registada.
+        // Medicina do trabalho: antes da data de cada consulta (por omissão, 30 e 7 dias antes) e, depois, uma vez por
+        // semana até ser registada.
         ['rh', () => hrReminders(db, env)],
       ];
       for (const [name, job] of jobs) {

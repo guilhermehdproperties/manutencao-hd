@@ -5,8 +5,9 @@ import * as R from '../../public/js/rules.js';
 import { json, body, bad, notFound, HttpError } from '../http.js';
 import { mustArea } from '../roles.js';
 import { fleetSettings, publicFleetSettings, setSetting, setSettingStmt } from './settings.js';
-import { id, num, str, date, emails, vehicleInput, deadlineInput, historyInput } from './validate.js';
-import { upcomingReminders, reminderEmail, runReminders, sendMail, dueRemindersFor, logEmail } from './emails.js';
+import { id, num, str, date, vehicleInput, deadlineInput, historyInput } from './validate.js';
+import { upcomingReminders, reminderEmail, sampleReminder, runReminders, sendMail, dueRemindersFor, logEmail } from './emails.js';
+import { noticeStmts } from '../avisos.js';
 import { importFleet, importStatus } from './import.js';
 
 const nf = new Intl.NumberFormat('pt-PT');
@@ -320,31 +321,28 @@ export function registerFleet(main) {
     return json({
       settings: publicFleetSettings(s),
       from: 'info@hdproperties.pt (através do Make)',
-      log: await db.all('SELECT * FROM email_log ORDER BY id DESC LIMIT 60'),
+      // Com o veículo de cada lembrete, para a página Avisos abrir a ficha.
+      log: await db.all('SELECT l.*, d.vehicle_id FROM email_log l LEFT JOIN vehicle_deadlines d ON d.id = l.deadline_id ORDER BY l.id DESC LIMIT 60'),
     });
   });
 
+  // Só muda o que vier (como nas outras áreas): destinatários, dias de aviso, hora e aviso por quilómetros.
   api.put('/api/settings', async ({ db, env, req }) => {
     const b = await body(req);
-    const days = String(b.days_before ?? '').split(/[,;\s]+/).filter(Boolean).map(Number);
-    if (!days.length || days.some(n => !Number.isInteger(n) || n < 0 || n > 90)) throw bad('Os dias de aviso têm de ser números entre 0 e 90.');
-    const hour = Number(b.send_hour);
-    if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw bad('Escolha uma hora entre 0 e 23.');
-    await db.batch([
-      setSettingStmt(db, 'frota_recipients', emails(b.recipients)),
-      setSettingStmt(db, 'frota_days_before', [...new Set(days)].sort((a, c) => c - a).join(',')),
-      setSettingStmt(db, 'frota_send_hour', hour),
-      setSettingStmt(db, 'frota_km_threshold', num(b.km_threshold, { integer: true, max: 100000, label: 'aviso de km' }) ?? 0),
-    ]);
+    const stmts = noticeStmts(db, 'frota', b);
+    if (b.km_threshold != null) stmts.push(setSettingStmt(db, 'frota_km_threshold', num(b.km_threshold, { integer: true, max: 100000, label: 'aviso de km' }) ?? 0));
+    if (stmts.length) await db.batch(stmts);
     return json({ settings: publicFleetSettings(await fleetSettings(db, env)) });
   });
 
-  api.post('/api/settings/test-email', async ({ db, env }) => {
+  // Email de teste: um lembrete de exemplo, tal como os verdadeiros (num veículo que não existe), com «[Teste]» no assunto.
+  api.post('/api/settings/test-email', async ({ db, env, url }) => {
     const s = await fleetSettings(db, env);
-    const subject = 'Teste: lembretes da frota HD Properties';
-    const html = `<p style="font-family:Arial,sans-serif;font-size:14px">Este é um email de teste. Se o recebeu, os lembretes automáticos vão chegar a: ${s.recipients}.</p>`;
+    if (!s.make_webhook_url || !s.make_key) throw bad('O envio de email ainda não está configurado.');
+    const mail = sampleReminder(s, R.todayLisbon(), s.app_url || url.origin);
+    const subject = `[Teste] ${mail.subject}`;
     try {
-      await logEmail(db, 'teste', null, s.recipients, subject, await sendMail(s, { to: s.recipients, subject, html }));
+      await logEmail(db, 'teste', null, s.recipients, subject, await sendMail(s, { to: s.recipients, subject, html: mail.html }));
       return json({ ok: true, status: 'enviado' });
     } catch (e) {
       await logEmail(db, 'teste', null, s.recipients, subject, 'erro', e.message);

@@ -10,9 +10,11 @@ export const FREQS = { anual: 'Anual', semestral: 'Semestral', trimestral: 'Trim
 export const METHODS = { debito: 'Débito direto', transferencia: 'Transferência', multibanco: 'Multibanco' };
 export const FILE_KINDS = { apolice: 'Apólice', condicoes: 'Condições', recibo: 'Recibo', outro: 'Outro documento' };
 
-// Avisos: 15 e 3 dias antes do fim; depois do fim, uma vez por semana até a renovação ser registada.
+// Avisos: por omissão, 15 e 3 dias antes do fim (os dias e a hora escolhem-se na página Avisos, seguros_days_before);
+// depois do fim, uma vez por semana até a renovação ser registada. «Acaba em breve»: a 15 dias ou menos do fim.
 export const DAYS_BEFORE = [15, 3];
 export const EVERY_DAYS = 7;
+export const SOON_DAYS = 15;
 
 export const STATES = {
   em_vigor: 'Em vigor', a_renovar: 'Acaba em breve', por_registar: 'Renovação por registar', expirada: 'Expirada',
@@ -66,7 +68,7 @@ export function policyState(p, today, replaced = false) {
   if (p.start_date > today) return 'futura';
   const left = diffDays(p.end_date, today);
   if (left < 0) return p.auto_renew ? 'por_registar' : 'expirada';
-  return left <= DAYS_BEFORE[0] ? 'a_renovar' : 'em_vigor';
+  return left <= SOON_DAYS ? 'a_renovar' : 'em_vigor';
 }
 
 /**
@@ -81,17 +83,18 @@ export function houseCover(houseId, policies, today) {
   const left = diffDays(policy.end_date, today);
   if (left < 0) return { status: policy.auto_renew ? 'por_registar' : 'sem', policy, left };
   if (!mine.some(p => p.start_date <= today && today <= p.end_date)) return { status: 'sem', policy, left };
-  return { status: left <= DAYS_BEFORE[0] ? 'a_renovar' : 'ok', policy, left };
+  return { status: left <= SOON_DAYS ? 'a_renovar' : 'ok', policy, left };
 }
 
 /**
- * Aviso de uma apólice para hoje: { step, left } ou null. `step` é 15 ou 3 antes do fim (se um dia falhar,
- * sai no dia seguinte, sem repetir) e -1, -2, … depois do fim (um por semana: dias 1 a 7, 8 a 14, …).
+ * Aviso de uma apólice para hoje: { step, left } ou null. `days`: os dias de aviso, do maior para o menor (por omissão
+ * 15 e 3). `step` é o dia de aviso antes do fim (se um dia falhar, sai no dia seguinte, sem repetir) e -1, -2, … depois
+ * do fim (um por semana: dias 1 a 7, 8 a 14, …).
  */
-export function dueNotice(p, today) {
+export function dueNotice(p, today, days = DAYS_BEFORE) {
   const left = diffDays(p.end_date, today);
   if (left >= 0) {
-    const fired = DAYS_BEFORE.filter(o => o >= left);
+    const fired = days.filter(o => o >= left);
     return fired.length ? { step: Math.min(...fired), left } : null;
   }
   return { step: -Math.ceil(-left / EVERY_DAYS), left };
@@ -100,12 +103,12 @@ export function dueNotice(p, today) {
 export const noticeKey = (policyId, endDate, step) => `${policyId}|${endDate}|${step}`;
 
 // Avisos de hoje: apólices ativas, já começadas e sem sucessora; as mais urgentes primeiro.
-export function dueNotices(policies, today) {
+export function dueNotices(policies, today, days = DAYS_BEFORE) {
   const replaced = replacedIds(policies);
   const out = [];
   for (const p of policies) {
     if (p.status !== 'ativa' || replaced.has(p.id) || p.start_date > today) continue;
-    const n = dueNotice(p, today);
+    const n = dueNotice(p, today, days);
     if (n) out.push({ p, ...n, key: noticeKey(p.id, p.end_date, n.step) });
   }
   return out.sort((a, b) => a.left - b.left);

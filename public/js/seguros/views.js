@@ -6,6 +6,8 @@ import { telHref, waHref } from '../views-quotes.js';
 import * as R from './regras.js';
 import { insuranceOf, INSURANCE, ITEM } from '../alojamentos/regras.js';
 import { marks } from '../alojamentos/marcar.js';
+import { renderAvisos, avisoNotice, fromHour } from '../views-avisos.js';
+import { daysText, TEST_MARK } from '../avisos.js';
 
 /* ---------- dados calculados ---------- */
 
@@ -150,12 +152,12 @@ export function renderPanel(d, m, f) {
     <div class="actions">
       <a class="btn btn-ghost" href="#alojamentos/apolices">${icon('shield')}Apólices</a>
       <a class="btn btn-ghost" href="#alojamentos/custos">${icon('euro')}Custos</a>
-      <a class="btn btn-ghost" href="#alojamentos/definicoes">${icon('settings')}Avisos</a>
+      <a class="btn btn-ghost" href="#alojamentos/avisos">${icon('bell')}Avisos</a>
     </div>
   </div>
   ${d.settings.email_configured ? '' : html`<div class="notice warn">${icon('alert', 'ico sm')}<span>O envio de email ainda não está configurado: por agora, os avisos de renovação só aparecem no telemóvel.</span></div>`}
   ${d.policies.length ? '' : html`<div class="notice info">${icon('shield', 'ico sm')}<div><b>Ainda não há apólices registadas</b>
-    <p>Registe a apólice multirriscos de cada casa, com a data de fim e o prémio. A partir daí, a aplicação avisa por email e no telemóvel 15 e 3 dias antes de cada renovação.</p></div></div>`}
+    <p>Registe a apólice multirriscos de cada casa, com a data de fim e o prémio. A partir daí, a aplicação avisa por email e no telemóvel ${daysText(d.settings.days_before || R.DAYS_BEFORE)} de cada renovação (os dias e a hora mudam-se em Avisos).</p></div></div>`}
   <div class="kpis ins-kpis" role="group" aria-label="Filtrar as casas pelo seguro">
     ${COVER_ORDER.map(k => html`<button class="kpi k-${COVER[k].cls}" type="button" data-action="i-cover" data-key="${k}" aria-pressed="${String(f.cover === k)}">
       <span>${COVER[k].kpi}</span><b>${count[k]}</b><small>${COVER[k].sub}</small></button>`)}
@@ -214,7 +216,7 @@ export const fileUrl = fid => `/ficheiros/seguros/${fid}`;
 export const ACCEPT = 'application/pdf,image/*,.doc,.docx,.xls,.xlsx';
 
 // "15 dias antes do fim", "1.ª semana depois do fim"
-export const stepText = step => (step > 0 ? `${step} dias antes do fim` : `${-step}.ª semana depois do fim`);
+export const stepText = step => (step > 1 ? `${step} dias antes do fim` : step === 1 ? '1 dia antes do fim' : step === 0 ? 'no dia do fim' : `${-step}.ª semana depois do fim`);
 const CHANNEL = { email: 'Email', telemovel: 'Telemóvel' };
 const sentAt = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' });
 
@@ -389,44 +391,29 @@ export function costsCsv(c) {
   return '﻿' + lines.join('\r\n');
 }
 
-/* ---------- definições ---------- */
+/* ---------- avisos (a página é a mesma nas três áreas: ../views-avisos.js) ---------- */
 
 export function renderSettings(sd) {
   const s = sd.settings;
-  return html`<div class="page-head">
-    <div><span class="pill">Seguros</span><h1>Definições dos seguros</h1><p class="sub">Avisos de renovação por email e no telemóvel.</p></div>
-  </div>
-  <div class="two">
-    <section class="card">
-      <div class="card-h"><h2>Avisos por email</h2>${s.email_configured ? html`<span class="st done">${icon('check')}Envio configurado</span>` : html`<span class="st warn">${icon('alert')}Envio por configurar</span>`}</div>
-      <form class="card-b" id="insSettingsForm" novalidate>
-        ${s.email_configured ? '' : html`<div class="notice warn" style="margin:0">${icon('alert', 'ico sm')}<span>O envio de email ainda não está configurado (é o mesmo da frota). Até lá, os avisos só aparecem no telemóvel.</span></div>`}
-        <div class="field"><label for="f-recipients">Enviar para</label><input id="f-recipients" name="recipients" value="${s.recipients}" autocomplete="email" autocapitalize="none"><span class="hint">Vários endereços separados por vírgulas.</span></div>
-        <div class="form-error" hidden></div>
-        <div class="detail-acts">
-          <button class="btn btn-primary" type="submit" id="insSettingsSave">${icon('check', 'ico sm')}Guardar</button>
-          <button class="btn btn-ghost" type="button" data-action="i-test-email">${icon('send', 'ico sm')}Enviar email de teste</button>
-        </div>
-      </form>
-    </section>
-    <section class="card">
-      <div class="card-h"><h2>Quando saem os avisos</h2></div>
-      <div class="card-b"><dl class="kv">
-        <dt>Antes do fim</dt><dd>15 e 3 dias antes do fim de cada apólice</dd>
-        <dt>Depois do fim</dt><dd>Uma vez por semana, até a renovação ser registada</dd>
-        <dt>Hora</dt><dd>A partir das 8h, numa só mensagem com todas as apólices desse dia</dd>
-        <dt>No telemóvel</dt><dd>Para quem tem acesso à conformidade e aos seguros, nos aparelhos com as notificações ativas (em Conta)</dd>
-      </dl></div>
-    </section>
-  </div>
-  <div class="section-title"><h2>Últimos avisos</h2></div>
-  <section class="card">${sd.log.length ? html`<div class="table-wrap" style="border-top:0"><table class="data ins-log-table">
-    <thead><tr><th scope="col">Quando</th><th scope="col">Casa</th><th scope="col">Aviso</th><th scope="col">Meio</th><th scope="col">Estado</th></tr></thead>
-    <tbody>${sd.log.map(l => html`<tr>
-      <th scope="row" class="num">${sentAt(l.sent_at)}</th>
-      <td>${l.house_name ? html`<a class="link" href="#alojamentos/apolice-${l.policy_id}">${l.house_name}</a>` : 'Apólice apagada'}</td>
-      <td>${stepText(l.step)}</td>
-      <td>${CHANNEL[l.channel] || l.channel}</td>
-      <td><span class="st ${l.status === 'enviado' ? 'done' : 'open'}" title="${l.status === 'erro' ? l.detail || '' : ''}">${l.status === 'enviado' ? 'Enviado' : 'Falhou'}</span></td>
-    </tr>`)}</tbody></table></div>` : html`<p class="empty">Ainda não saiu nenhum aviso.</p>`}</section>`;
+  return renderAvisos({
+    area: 'Conformidade e seguros', sub: 'Avisos de renovação dos seguros das casas, por email e no telemóvel.',
+    path: '/seguros/definicoes', testPath: '/seguros/definicoes/teste', s,
+    daysHint: 'Dias antes do fim de cada apólice. Por exemplo: 15, 3 (0 é no próprio dia).',
+    notice: s.email_configured ? '' : avisoNotice('O envio de email ainda não está configurado (é o mesmo da frota). Até lá, os avisos só aparecem no telemóvel.'),
+    rules: [
+      ['Antes do fim', `${daysText(s.days_before)} do fim de cada apólice`],
+      ['Depois do fim', 'Uma vez por semana, até a renovação ser registada'],
+      ['Hora', `${fromHour(s.send_hour)}, numa só mensagem com todas as apólices desse dia`],
+      ['No telemóvel', 'Os mesmos avisos, para quem tem acesso à conformidade e aos seguros, nos aparelhos com as notificações ativas (em Conta)'],
+    ],
+    rows: sd.log.map(l => {
+      const error = l.status === 'erro' ? l.detail : '';
+      if (l.end_date === TEST_MARK) return { when: l.sent_at, test: true, status: l.status, error, to: error ? '' : l.detail };
+      return {
+        when: l.sent_at, status: l.status, error,
+        what: html`${l.house_name ? html`<a class="link" href="#alojamentos/apolice-${l.policy_id}">${l.house_name}</a>` : 'Apólice apagada'} · ${stepText(l.step)}`,
+        to: l.channel === 'telemovel' ? 'Telemóveis' : error ? '' : l.detail,
+      };
+    }),
+  });
 }

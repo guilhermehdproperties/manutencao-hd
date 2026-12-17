@@ -6,10 +6,11 @@ import { FLOW } from './stages.js';
 import { renderCalendar, renderTasks, renderHouses, houseCards, houseChips, renderHouse, renderPeople, renderAccount, renderReport, installGuide } from './views.js';
 import { emptyHouseFilter, compareText } from './houses.js';
 import { AREAS, APP_PAGES, areaOf, areaTabs, areasFor, navLinks, topActions, appLinks, meButton, seesHouses, editsHouses } from './areas.js';
-import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetSubmit, fleetKeydown, initFleet } from './fleet/app.js';
-import { insuranceActions, insuranceInput, insuranceChange, insuranceSubmit, initInsurance } from './seguros/app.js';
+import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetActions, fleetInput, fleetChange, fleetKeydown, initFleet } from './fleet/app.js';
+import { insuranceActions, insuranceInput, insuranceChange, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
-import { isHR, parseHRRoute, loadHR, drawHR, hrTitle, hrActions, hrInput, hrChange, hrSubmit, initHR } from './rh/app.js';
+import { isHR, parseHRRoute, loadHR, drawHR, hrTitle, hrActions, hrInput, hrChange, initHR } from './rh/app.js';
+import { avisosActions, avisosSubmit, initAvisos } from './views-avisos.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
@@ -32,9 +33,10 @@ const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Or�
 const NAV_OF = {
   casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos',
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
-  'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros', 'alojamentos-definicoes': 'alojamentos-seguros',
+  'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros',
   'rh-trabalhador': 'rh-trabalhadores',
 };
+const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'alojamentos-avisos': 'alojamentos-seguros' };
 // Área de que cada página precisa (os Alojamentos, a Conta e as Pessoas não são de nenhuma; os Alojamentos são para quem tem
 // a manutenção ou a conformidade e as Pessoas para quem gere as pessoas).
 const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));
@@ -107,8 +109,10 @@ function draw() {
   updateBell();
   const nav = NAV_OF[r.name] || r.name;
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
-  // No telemóvel, o relatório fica no separador Tarefas.
-  document.querySelectorAll('.tabbar [data-nav="tarefas"]').forEach(a => { if (nav === 'relatorio') a.setAttribute('aria-current', 'page'); });
+  // No telemóvel, as páginas sem separador ficam no separador de onde se lá chega (o relatório nas Tarefas, os avisos da
+  // frota no Painel e os da conformidade nos Seguros).
+  const tab = TAB_OF[nav];
+  if (tab) document.querySelectorAll(`.tabbar [data-nav="${tab}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
   const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : isHR(r.name) ? hrTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
   document.body.classList.toggle('report-page', r.name === 'relatorio');
   document.title = `${title} · Gestão HD Properties`;
@@ -361,14 +365,16 @@ const actions = {
   },
 };
 
-// Botões da frota (com o prefixo "f-"), dos seguros ("i-"), dos alojamentos ("a-") e dos Recursos Humanos ("h-").
-for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions]) {
+// Botões da frota (com o prefixo "f-"), dos seguros ("i-"), dos alojamentos ("a-"), dos Recursos Humanos ("h-") e da página
+// Avisos, que é a mesma nas três áreas ("avisos-").
+for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions, avisosActions]) {
   for (const k of Object.keys(more)) if (k in actions) throw new Error(`Ação repetida: ${k}`);
   Object.assign(actions, more);
 }
 initFleet(show);
 initInsurance(show);
 initHR(show);
+initAvisos(show);
 initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house, reloadMe: () => loadMe().catch(() => {}) });
 
 document.addEventListener('click', e => {
@@ -441,7 +447,8 @@ document.addEventListener('change', e => {
   if (e.target.id === 'houseZone') { state.houseFilter.zone = e.target.value; redrawHouses(); }
 });
 
-document.addEventListener('submit', e => { fleetSubmit(e); insuranceSubmit(e); hrSubmit(e); });
+// O único formulário fora das janelas é o da página Avisos (igual nas três áreas).
+document.addEventListener('submit', avisosSubmit);
 
 window.addEventListener('hashchange', () => { if (modalOpen()) closeModal(); show(); });
 

@@ -143,7 +143,7 @@ function emailCard(o, days) {
       ${o.emails.recent.length ? html`<ul class="log">${o.emails.recent.map(m => html`<li><span class="when">${fmtDate(m.sent_at.slice(0, 10)).slice(0, 5)}</span><span class="what">${m.subject}</span>
         <span class="tag ${m.status === 'erro' ? '' : 'sent'}" style="${m.status === 'erro' ? 'color:var(--crit-ink)' : ''}">${m.status === 'erro' ? 'Falhou' : m.status === 'simulado' ? 'Simulado' : 'Enviado'}</span></li>`)}</ul>`
         : html`<p style="color:var(--muted);font-size:13px;margin-top:8px">Ainda não foi enviado nenhum email.</p>`}
-      <div style="margin-top:14px"><a class="btn btn-ghost btn-sm" href="#frota/definicoes">${icon('settings', 'ico sm')}Definições de email</a></div>
+      <div style="margin-top:14px"><a class="btn btn-ghost btn-sm" href="#frota/avisos">${icon('bell', 'ico sm')}Avisos por email</a></div>
     </div>
   </div>`;
 }

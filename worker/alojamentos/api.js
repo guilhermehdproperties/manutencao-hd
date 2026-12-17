@@ -9,7 +9,7 @@ import { todayLisbon } from '../../public/js/dates.js';
 import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark } from '../../public/js/alojamentos/regras.js';
 import { OPEN_STAGES } from '../../public/js/stages.js';
 import { insuranceSettings, publicInsuranceSettings } from '../seguros/avisos.js';
-import { setSetting } from '../fleet/settings.js';
+import { setSetting } from '../settings.js';
 
 const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const MAX_HOUSES = 400;

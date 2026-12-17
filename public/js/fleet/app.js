@@ -1,19 +1,22 @@
 // Frota (para quem tem esta área): páginas #frota, #frota/veiculos, #frota/veiculo-3, #frota/prazos, #frota/historico
-// e #frota/definicoes, os dados de cada uma e as ações dos botões (todas com o prefixo "f-").
+// e #frota/avisos (antes #frota/definicoes), os dados de cada uma e as ações dos botões (todas com o prefixo "f-").
+// O formulário e o email de teste da página Avisos são os das outras áreas (../views-avisos.js).
 import { api, html, icon, toast, confirmDialog, fileUrl } from './core.js';
 import { renderPainel, renderVeiculos, rankDeadlines, setTileFilter, setVehicleFilter } from './dashboard.js';
 import { renderVeiculo, setPhoto, setHistFilter } from './vehicle.js';
-import { renderPrazos, renderHistorico, renderDefinicoes, setTypeFilter, histFilters, importSummary } from './other.js';
+import { renderPrazos, renderHistorico, renderAvisosFrota, setTypeFilter, histFilters, importSummary } from './other.js';
 import { openVehicleForm, openKmForm, uploadFiles, pickFiles } from './forms-vehicle.js';
 import { openDeadlineForm, openDoneForm, openHistoryForm, openMailPreview } from './forms-ops.js';
 
-export const FLEET_TITLES = { frota: 'Painel da frota', 'frota-veiculos': 'Veículos', 'frota-prazos': 'Prazos da frota', 'frota-historico': 'Histórico da frota', 'frota-definicoes': 'Definições da frota' };
+export const FLEET_TITLES = { frota: 'Painel da frota', 'frota-veiculos': 'Veículos', 'frota-prazos': 'Prazos da frota', 'frota-historico': 'Histórico da frota', 'frota-avisos': 'Avisos da frota' };
 
 export function parseFleetRoute(h) {
   if (h === 'frota') return { name: 'frota' };
   const v = h.match(/^frota\/veiculo-(\d+)$/);
   if (v) return { name: 'frota-veiculo', id: Number(v[1]) };
-  const p = h.match(/^frota\/(veiculos|prazos|historico|definicoes)$/);
+  // As definições passaram a chamar-se Avisos (como nas outras áreas).
+  if (h === 'frota/definicoes') { history.replaceState(null, '', '#frota/avisos'); return { name: 'frota-avisos' }; }
+  const p = h.match(/^frota\/(veiculos|prazos|historico|avisos)$/);
   return p ? { name: `frota-${p[1]}` } : null;
 }
 
@@ -31,7 +34,7 @@ export async function loadFleet(r) {
   const jobs = [api('/overview').then(o => { fleet.overview = o; })];
   if (r.name === 'frota-veiculo') jobs.push(api(`/vehicles/${r.id}`).then(v => { fleet.vehicle = v; }));
   if (r.name === 'frota-historico') jobs.push(api(`/history?${historyQuery()}`).then(x => { fleet.history = x.history; }));
-  if (r.name === 'frota-definicoes') jobs.push(api('/settings').then(s => { fleet.settings = s; }));
+  if (r.name === 'frota-avisos') jobs.push(api('/settings').then(s => { fleet.settings = s; }));
   await Promise.all(jobs);
   // Enquanto os dados não forem trazidos da antiga aplicação, o painel mostra quantos há lá e o botão para os trazer.
   fleet.imp = imported() ? null : await api('/import');
@@ -63,7 +66,7 @@ export function drawFleet(r) {
     'frota-veiculo': () => renderVeiculo(fleet.vehicle, o.emails.settings),
     'frota-prazos': () => renderPrazos(o),
     'frota-historico': () => renderHistorico(o, fleet.history),
-    'frota-definicoes': () => renderDefinicoes(fleet.settings),
+    'frota-avisos': () => renderAvisosFrota(fleet.settings),
   }[r.name]();
   return out;
 }
@@ -123,12 +126,6 @@ export const fleetActions = {
     if (!await confirmDialog({ title: 'Apagar ficheiro', text: 'O ficheiro é apagado definitivamente.' })) return;
     try { await api(`/files/${el.dataset.id}`, { method: 'DELETE' }); setPhoto(0); toast('Ficheiro apagado.'); show({ keepScroll: true }); }
     catch (err) { toast(err.message, true); }
-  },
-  'f-test-email': async el => {
-    el.disabled = true;
-    try { await api('/settings/test-email', { method: 'POST' }); toast(`Email de teste enviado para ${fleet.settings.settings.recipients}.`); }
-    catch (err) { toast(err.message, true); }
-    finally { el.disabled = false; show({ keepScroll: true }); }
   },
   'f-run-reminders': async el => {
     el.disabled = true;
@@ -205,18 +202,6 @@ export function fleetChange(e) {
   if (!key) return false;
   histFilters[key] = e.target.value;
   show({ keepScroll: true });
-  return true;
-}
-
-export async function fleetSubmit(e) {
-  if (e.target.id !== 'settingsForm') return false;
-  e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
-  const btn = document.getElementById('settingsSave');
-  btn.disabled = true;
-  try { await api('/settings', { method: 'PUT', body: f }); toast('Definições guardadas.'); show({ keepScroll: true }); }
-  catch (err) { const box = e.target.querySelector('.form-error'); box.textContent = err.message; box.hidden = false; }
-  finally { btn.disabled = false; }
   return true;
 }
 

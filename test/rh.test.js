@@ -363,17 +363,45 @@ test('registar uma consulta feita usa a consulta marcada (se foi marcada antes d
   assert.deepEqual(o, [{ status: 'feita', date: addDays(today, -30) }, { status: 'marcada', date: addDays(today, 7) }]);
 });
 
-test('definições dos avisos: destinatários válidos', async () => {
-  assert.equal((await call('GET', '/api/rh/definicoes', total)).data.settings.recipients, 'contabilidade@hdproperties.pt');
-  assert.match((await call('PUT', '/api/rh/definicoes', total, { recipients: 'nao-e-email' })).data.error, /Email inválido/);
-  assert.equal((await call('PUT', '/api/rh/definicoes', total, { recipients: 'rh@exemplo.pt; outro@exemplo.pt' })).status, 200);
-  assert.deepEqual((await call('GET', '/api/rh/definicoes', total)).data.settings, { recipients: 'rh@exemplo.pt, outro@exemplo.pt', email_configured: true });
-  // Email de teste: exemplos feitos com as mesmas regras dos avisos.
+test('definições dos avisos: destinatários, dias de aviso e hora válidos; só muda o que vier', async () => {
+  const settings = async () => (await call('GET', '/api/rh/definicoes', total)).data.settings;
+  const put = async b => (await call('PUT', '/api/rh/definicoes', total, b)).data;
+  const DEFAULT = { recipients: 'contabilidade@hdproperties.pt', days_before: [30, 7], send_hour: 8, last_run: null, email_configured: true };
+  assert.deepEqual(await settings(), DEFAULT);
+  assert.match((await put({ recipients: 'nao-e-email' })).error, /Email inválido/);
+  for (const days_before of ['30, 7, cem', '120', '', '-1', '7.5']) assert.match((await put({ days_before })).error, /Os dias de aviso têm de ser números entre 0 e 90/, days_before);
+  assert.match((await put({ days_before: '1,2,3,4,5,6,7,8,9,10,11' })).error, /no máximo 10 dias/);
+  for (const send_hour of ['24', '', 'oito', '-1']) assert.match((await put({ send_hour })).error, /Escolha uma hora entre 0 e 23/, send_hour);
+  // Com um campo errado, nada fica guardado.
+  assert.match((await put({ recipients: 'rh@exemplo.pt', send_hour: '25' })).error, /hora/);
+  assert.deepEqual(await settings(), DEFAULT);
+  // As páginas antigas só enviavam os destinatários: os dias e a hora ficam como estavam.
+  assert.equal((await put({ recipients: 'rh@exemplo.pt; outro@exemplo.pt' })).ok, true);
+  assert.deepEqual(await settings(), { ...DEFAULT, recipients: 'rh@exemplo.pt, outro@exemplo.pt' });
+  // "7 e 60, 7" fica 60 e 7 (sem repetidos, do maior para o menor).
+  assert.deepEqual((await put({ days_before: '7 e 60, 7', send_hour: '9' })).settings, { ...DEFAULT, recipients: 'rh@exemplo.pt, outro@exemplo.pt', days_before: [60, 7], send_hour: 9 });
+  assert.equal((await put({ days_before: [30, 7], send_hour: 8 })).ok, true);
+  assert.deepEqual(await settings(), { ...DEFAULT, recipients: 'rh@exemplo.pt, outro@exemplo.pt' });
+});
+
+test('email de teste: exemplos com as mesmas regras dos avisos; fica nos últimos avisos, enviado ou não', async () => {
   mails.length = 0;
   assert.equal((await call('POST', '/api/rh/definicoes/teste', total)).status, 200);
   assert.deepEqual(mails.map(m => m.to), ['rh@exemplo.pt', 'outro@exemplo.pt']);
   assert.equal(mails[0].subject, '[Teste] Medicina do trabalho: 2 trabalhadores precisam de consulta · 1 consulta marcada por confirmar');
   assert.match(mails[0].html, /Não há nenhuma consulta[\s\S]*Tinha consulta marcada para[\s\S]*daqui a 30 dias/);
+  assert.match(mails[0].html, /30 e 7 dias antes da data de cada consulta/);
+  assert.match(mails[0].html, /Recursos Humanos → Avisos/);
+  make = { status: 500, text: 'erro no cenário' };
+  const r = await call('POST', '/api/rh/definicoes/teste', total);
+  make = { status: 200, text: 'ok' };
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /^Não foi possível enviar: O Make não confirmou o envio \(500: erro no cenário\)\.$/);
+  const log = (await call('GET', '/api/rh/definicoes', total)).data.log;
+  assert.deepEqual(log.slice(0, 2).map(l => [l.worker_id, l.due_date, l.step, l.channel, l.status, l.detail]), [
+    [0, 'teste', 0, 'email', 'erro', 'O Make não confirmou o envio (500: erro no cenário).'],
+    [0, 'teste', 0, 'email', 'enviado', 'rh@exemplo.pt, outro@exemplo.pt'],
+  ]);
 });
 
 /* ---------- avisos por email ---------- */
@@ -516,4 +544,26 @@ test('avisos: sem consulta registada, uma vez por semana; consulta marcada, nada
     ['Filipa Teste', 'sem-consulta', 154], ['Gil Teste', 'marcada:2026-12-16', -1], ['Filipa Teste', 'sem-consulta', 155],
     ['Gil Teste', 'marcada:2026-12-16', -2], ['Filipa Teste', 'sem-consulta', 156], ['Inês Teste', 'marcada:2026-12-30', -1],
   ]);
+});
+
+test('avisos: nos dias de aviso e a partir da hora escolhidos na página Avisos; fica a hora da última verificação', async () => {
+  await db.run('DELETE FROM hr_log');
+  await db.run('DELETE FROM hr_exams');
+  await db.run('DELETE FROM hr_workers');
+  const w = await db.insert('hr_workers', { name: 'Vasco Teste', birth_year: 1980, status: 'ativo', next_due: '2027-03-31' });
+  await db.insert('hr_exams', { worker_id: w, date: '2025-06-01', kind: 'periodico' });
+  assert.equal((await call('PUT', '/api/rh/definicoes', total, { days_before: '60, 14', send_hour: '11' })).status, 200);
+  let c = await check('2027-01-30T10:00:00Z'); // 60 dias antes, mas antes das 11h
+  assert.deepEqual([c.r, c.mails.length], [{ skipped: 'antes das 11h' }, 0]);
+  c = await check('2027-01-30T11:00:00Z');
+  assert.deepEqual(c.r, { sent: 1, failed: 0 });
+  assert.equal(c.mails[0].subject, 'Medicina do trabalho: Vasco Teste · consulta até 31/03/2027 (daqui a 60 dias)');
+  assert.match(c.mails[0].html, /60 e 14 dias antes da data de cada consulta/);
+  assert.equal((await db.first(`SELECT value FROM settings WHERE key = 'rh_last_run'`)).value, '2027-01-30T11:00:00.000Z');
+  assert.equal((await call('GET', '/api/rh/definicoes', total)).data.settings.last_run, '2027-01-30T11:00:00.000Z');
+  // 30 e 7 dias antes já não são dias de aviso.
+  assert.equal((await check('2027-03-01T11:00:00Z')).mails.length, 0);
+  c = await check('2027-03-17T11:00:00Z');
+  assert.equal(c.mails[0].subject, 'Medicina do trabalho: Vasco Teste · consulta até 31/03/2027 (daqui a 14 dias)');
+  assert.equal((await check('2027-03-24T11:00:00Z')).mails.length, 0);
 });

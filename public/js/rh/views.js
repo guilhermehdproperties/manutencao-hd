@@ -6,6 +6,8 @@ import {
   STATES, STATE_ORDER, URGENT, KINDS, SITUATIONS, EXAM_STATUS, EXAM_CLS, YEARLY_FROM, ADULT_FROM, LONG_LEAVE_DAYS, SOON_DAYS,
   NO_EXAM, ageText, leftText, whyText, whereText, compareRows, bookedOf,
 } from './regras.js';
+import { renderAvisos, avisoNotice, fromHour } from '../views-avisos.js';
+import { daysText, TEST_MARK } from '../avisos.js';
 
 export const stateChip = st => html`<span class="st ${STATES[st].cls}">${STATES[st].label}</span>`;
 const opt = (v, label, cur) => html`<option value="${v}"${cur === v ? raw(' selected') : ''}>${label}</option>`;
@@ -353,53 +355,37 @@ export function pickList(rows, today, { picked = new Set(), off = () => '' } = {
   })}`;
 }
 
-/* ---------- avisos ---------- */
+/* ---------- avisos (a página é a mesma nas três áreas: ../views-avisos.js) ---------- */
 
 // O que foi cada aviso: antes do prazo, em atraso, sem consulta registada ou consulta marcada por confirmar.
 function logText(l) {
   if (l.due_date === NO_EXAM) return 'Em falta (sem consulta registada)';
   if (l.due_date.startsWith('marcada:')) return `Por confirmar · marcada para ${fmtDate(l.due_date.slice(8))}`;
-  return `${l.step > 0 ? `${l.step} dias antes` : `Em atraso (${-l.step}.ª semana)`} · ${fmtDate(l.due_date)}`;
+  return `${l.step > 0 ? `${l.step} ${l.step === 1 ? 'dia' : 'dias'} antes` : l.step === 0 ? 'No próprio dia' : `Em atraso (${-l.step}.ª semana)`} · ${fmtDate(l.due_date)}`;
 }
-const sentAt = s => `${fmtDate(s.slice(0, 10))} ${s.slice(11, 16)}`;
 
 export function renderSettings(sd) {
   const s = sd.settings;
-  return html`<div class="page-head">
-    <div><span class="pill">Recursos Humanos</span><h1>Avisos</h1><p class="sub">Lembretes por email das consultas de medicina do trabalho.</p></div>
-  </div>
-  <div class="two">
-    <section class="card">
-      <div class="card-h"><h2>Avisos por email</h2>${s.email_configured ? html`<span class="st done">${icon('check')}Envio configurado</span>` : html`<span class="st warn">${icon('alert')}Envio por configurar</span>`}</div>
-      <form class="card-b" id="hrSettingsForm" novalidate>
-        ${s.email_configured ? '' : html`<div class="notice warn" style="margin:0">${icon('alert', 'ico sm')}<span>O envio de email ainda não está configurado (é o mesmo da frota). Até lá, não saem avisos.</span></div>`}
-        <div class="field"><label for="f-recipients">Enviar para</label><input id="f-recipients" name="recipients" value="${s.recipients}" autocomplete="email" autocapitalize="none"><span class="hint">Vários endereços separados por vírgulas.</span></div>
-        <div class="form-error" hidden></div>
-        <div class="detail-acts">
-          <button class="btn btn-primary" type="submit" id="hrSettingsSave">${icon('check', 'ico sm')}Guardar</button>
-          <button class="btn btn-ghost" type="button" data-action="h-test-email">${icon('send', 'ico sm')}Enviar email de teste</button>
-        </div>
-      </form>
-    </section>
-    <section class="card">
-      <div class="card-h"><h2>Quando saem os avisos</h2></div>
-      <div class="card-b"><dl class="kv">
-        <dt>Em falta</dt><dd>Sem nenhuma consulta registada: uma vez por semana (à segunda-feira), até a consulta ser marcada</dd>
-        <dt>Antes da data</dt><dd>30 e 7 dias antes da data da próxima consulta</dd>
-        <dt>Em atraso</dt><dd>Depois da data, uma vez por semana, até a consulta ser marcada ou registada</dd>
-        <dt>Consulta marcada</dt><dd>Sem avisos até ao dia marcado; depois desse dia, uma vez por semana até se dizer se foi feita</dd>
-        <dt>Hora</dt><dd>A partir das 8h, numa só mensagem com todos os trabalhadores desse dia</dd>
-        <dt>Sem avisos</dt><dd>Quem está de baixa ou saiu da empresa</dd>
-      </dl></div>
-    </section>
-  </div>
-  <div class="section-title"><h2>Últimos avisos</h2></div>
-  <section class="card">${sd.log.length ? html`<div class="table-wrap" style="border-top:0"><table class="data rh-log">
-    <thead><tr><th scope="col">Quando</th><th scope="col">Trabalhador</th><th scope="col">Aviso</th><th scope="col">Estado</th></tr></thead>
-    <tbody>${sd.log.map(l => html`<tr>
-      <th scope="row" class="num">${sentAt(l.sent_at)}</th>
-      <td>${l.worker_name ? html`<a class="link" href="#rh/trabalhador-${l.worker_id}">${l.worker_name}</a>` : 'Trabalhador apagado'}</td>
-      <td>${logText(l)}</td>
-      <td><span class="st ${l.status === 'enviado' ? 'done' : 'open'}" title="${l.status === 'erro' ? l.detail || '' : ''}">${l.status === 'enviado' ? 'Enviado' : 'Falhou'}</span></td>
-    </tr>`)}</tbody></table></div>` : html`<p class="empty">Ainda não saiu nenhum aviso.</p>`}</section>`;
+  return renderAvisos({
+    area: 'Recursos Humanos', sub: 'Lembretes por email das consultas de medicina do trabalho.',
+    path: '/rh/definicoes', testPath: '/rh/definicoes/teste', s,
+    daysHint: 'Dias antes da data de cada consulta. Por exemplo: 30, 7 (0 é no próprio dia).',
+    notice: s.email_configured ? '' : avisoNotice('O envio de email ainda não está configurado (é o mesmo da frota). Até lá, não saem avisos.'),
+    rules: [
+      ['Em falta', 'Sem nenhuma consulta registada: uma vez por semana (à segunda-feira), até a consulta ser marcada'],
+      ['Antes da data', `${daysText(s.days_before)} da data da próxima consulta`],
+      ['Em atraso', 'Depois da data, uma vez por semana, até a consulta ser marcada ou registada'],
+      ['Consulta marcada', 'Sem avisos até ao dia marcado; depois desse dia, uma vez por semana até se dizer se foi feita'],
+      ['Hora', `${fromHour(s.send_hour)}, numa só mensagem com todos os trabalhadores desse dia`],
+      ['Sem avisos', 'Quem está de baixa ou saiu da empresa'],
+    ],
+    rows: sd.log.map(l => {
+      const error = l.status === 'erro' ? l.detail : '';
+      if (l.due_date === TEST_MARK) return { when: l.sent_at, test: true, status: l.status, error, to: error ? '' : l.detail };
+      return {
+        when: l.sent_at, status: l.status, error, to: error ? '' : l.detail,
+        what: html`${l.worker_name ? html`<a class="link" href="#rh/trabalhador-${l.worker_id}">${l.worker_name}</a>` : 'Trabalhador apagado'} · ${logText(l)}`,
+      };
+    }),
+  });
 }

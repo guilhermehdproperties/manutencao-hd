@@ -1,6 +1,8 @@
-// Prazos, Histórico e Definições.
+// Prazos, Histórico e Avisos.
 import { R, html, icon, plate, km, eur, eur0, vname, fmtDate, relText, dueText, ruleText, taskName, GROUPS, TYPE_ICON, HIST_ICON, field , fileUrl } from './core.js';
 import { rankDeadlines } from './dashboard.js';
+import { renderAvisos, avisoNotice, fromHour } from '../views-avisos.js';
+import { daysText } from '../avisos.js';
 
 /* ---------- Prazos ---------- */
 
@@ -73,69 +75,42 @@ export function renderHistorico(o, rows) {
     })}</ol>` : html`<p class="empty">Sem registos com estes filtros.</p>`}</div>`;
 }
 
-/* ---------- Definições ---------- */
+/* ---------- Avisos (a página é a mesma nas três áreas: ../views-avisos.js) ---------- */
 
-const STATUS_LABEL = { enviado: ['ok', 'Enviado'], simulado: ['mute', 'Simulado'], erro: ['crit', 'Falhou'] };
+const nf = new Intl.NumberFormat('pt-PT');
+const shortDate = iso => new Date(iso).toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' });
 
-export function renderDefinicoes(d) {
+export function renderAvisosFrota(d) {
   const s = d.settings;
-  return html`
-    <div class="page-head"><div><span class="pill">Frota</span><h1>Definições da frota</h1>
-      <p class="sub">Lembretes por email, envios feitos e cópia de segurança.</p></div></div>
-    <div class="settings-grid">
-      <div class="card">
-        <div class="card-h"><h2>Lembretes por email</h2>${s.email_configured ? html`<span class="st ok">${icon('check')}Envio configurado</span>` : html`<span class="st warn">${icon('alert')}Envio por configurar</span>`}</div>
-        <form class="card-b form-section" id="settingsForm" novalidate>
-          ${!s.reminders_on ? html`<div class="notice warn">${icon('alert', 'ico sm')}<span>Os lembretes da frota ainda são enviados pela antiga aplicação. Passam para aqui quando os dados da frota forem trazidos.</span></div>`
-            : s.email_configured ? '' : html`<div class="notice warn">${icon('alert', 'ico sm')}<span>O envio de email ainda não está ligado ao Make. Até lá, nenhum lembrete é enviado.</span></div>`}
-          ${field('Enviar para', 'recipients', { value: s.recipients, hint: 'Vários endereços separados por vírgulas.', attrs: 'autocomplete="email"' })}
-          <div class="form-grid">
-            ${field('Dias de aviso antes de cada data', 'days_before', { value: s.days_before.join(', '), hint: 'Por exemplo: 2, 1', attrs: 'inputmode="numeric"' })}
-            ${field('Hora de envio', 'send_hour', { value: s.send_hour, options: Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, '0')}:00`]) })}
-          </div>
-          ${field('Aviso para prazos por quilómetros', 'km_threshold', { value: s.km_threshold, hint: 'Envia um email quando faltarem estes km para o limite (0 desliga).', attrs: 'inputmode="numeric"' })}
-          <p class="form-error" hidden></p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary" type="submit" id="settingsSave">${icon('check', 'ico sm')}Guardar</button>
-            <button class="btn btn-ghost" type="button" data-action="f-test-email">${icon('send', 'ico sm')}Enviar email de teste</button>
-            <button class="btn btn-ghost" type="button" data-action="f-run-reminders">${icon('refresh', 'ico sm')}Verificar lembretes agora</button>
-          </div>
-        </form>
-      </div>
-      <div class="stack">
-        <div class="card">
-          <div class="card-h"><h2>Envio</h2></div>
-          <div class="card-b"><dl class="kv">
-            <dt>Remetente</dt><dd>${d.from}</dd>
-            <dt>Verificação</dt><dd>Automática, de hora a hora a partir da hora de envio</dd>
-            <dt>Última verificação</dt><dd>${s.last_run ? new Date(s.last_run).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : 'Ainda não houve'}</dd>
-          </dl></div>
-        </div>
-        <div class="card">
-          <div class="card-h"><h2>Antiga aplicação da frota</h2></div>
-          <div class="card-b" style="display:grid;gap:12px">${s.imported
-            ? html`<p style="color:var(--muted);font-size:13.5px">Os dados foram trazidos a ${new Date(s.imported.at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}: ${importSummary(s.imported.counts)}. A antiga aplicação ficou como cópia de segurança e manda para aqui quem a abrir.</p>`
-            : html`<p style="color:var(--muted);font-size:13.5px">Os dados da frota ainda estão na antiga aplicação. Use o botão no painel da frota para os trazer.</p>`}
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-h"><h2>Cópia de segurança</h2></div>
-          <div class="card-b" style="display:grid;gap:12px">
-            <p style="color:var(--muted);font-size:13.5px">Junta todos os dados, fotografias e documentos num ficheiro .zip. Guarde uma cópia de vez em quando, fora da aplicação.</p>
-            <div><button class="btn btn-ghost" data-action="f-backup">${icon('download', 'ico sm')}Descarregar cópia (.zip)</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="section-title"><h2>Emails enviados</h2></div>
-    <div class="card table-wrap">${d.log.length ? html`<table class="log-table">
-      <thead><tr><th>Data</th><th>Assunto</th><th>Para</th><th>Estado</th></tr></thead>
-      <tbody>${d.log.map(l => {
-        const [cls, label] = STATUS_LABEL[l.status] || ['mute', l.status];
-        return html`<tr><td class="num">${new Date(l.sent_at.replace(' ', 'T') + 'Z').toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}</td>
-          <td>${l.subject}${l.error ? html`<br><small style="color:var(--crit-ink)">${l.error}</small>` : ''}</td><td>${l.recipients}</td>
-          <td><span class="st ${cls}">${label}</span></td></tr>`;
-      })}</tbody></table>` : html`<p class="empty">Ainda não foi enviado nenhum email.</p>`}</div>`;
+  return renderAvisos({
+    area: 'Frota', sub: 'Lembretes por email dos prazos dos veículos: seguro, inspeção, IUC, revisões, pneus e renting.',
+    path: '/frota/settings', testPath: '/frota/settings/test-email', s,
+    daysHint: 'Dias antes de cada data. Por exemplo: 7, 2, 1 (0 é no próprio dia).',
+    notice: !s.reminders_on ? avisoNotice('Os lembretes da frota ainda são enviados pela antiga aplicação. Passam para aqui quando os dados da frota forem trazidos.')
+      : s.email_configured ? '' : avisoNotice('O envio de email ainda não está configurado. Até lá, não sai nenhum lembrete.'),
+    extraFields: field('Aviso para prazos por quilómetros', 'km_threshold', { value: s.km_threshold, hint: 'Envia um email quando faltarem estes km para o limite (0 desliga).', attrs: 'inputmode="numeric" autocomplete="off"' }),
+    extraButtons: html`<button class="btn btn-ghost" type="button" data-action="f-run-reminders">${icon('refresh', 'ico sm')}Verificar lembretes agora</button>`,
+    rules: [
+      ['Antes da data', `${daysText(s.days_before)} da data de cada prazo, um email por prazo`],
+      ['Por quilómetros', s.km_threshold > 0 ? `Quando faltarem ${nf.format(s.km_threshold)} km ou menos para o limite de uma revisão ou da troca de pneus` : 'Desligado'],
+      ['Depois da data', 'Não saem mais lembretes: o prazo fica no painel até ser marcado como feito'],
+      ['Hora', fromHour(s.send_hour)],
+    ],
+    rows: d.log.map(l => {
+      const what = String(l.subject || '').replace(/^Lembrete: /, '');
+      return {
+        when: l.sent_at, status: l.status, error: l.error, to: l.recipients, test: l.kind === 'teste',
+        what: l.vehicle_id ? html`<a class="link" href="#frota/veiculo-${l.vehicle_id}">${what}</a>` : what,
+      };
+    }),
+    after: html`<div class="section-title"><h2>Cópia de segurança</h2></div>
+      <section class="card"><div class="card-b">
+        <p class="muted">Junta todos os dados da frota, as fotografias e os documentos num ficheiro .zip. Guarde uma cópia de vez em quando, fora da aplicação.
+          ${s.imported ? `Os dados vieram da antiga aplicação da frota a ${shortDate(s.imported.at)} (${importSummary(s.imported.counts)}); ela ficou como cópia de segurança.`
+            : 'Os dados da frota ainda estão na antiga aplicação: use o botão no painel da frota para os trazer.'}</p>
+        <div><button class="btn btn-ghost" type="button" data-action="f-backup">${icon('download', 'ico sm')}Descarregar cópia (.zip)</button></div>
+      </div></section>`,
+  });
 }
 
 // "13 veículos, 34 prazos, 26 registos no histórico, 4 ficheiros e 12 emails"

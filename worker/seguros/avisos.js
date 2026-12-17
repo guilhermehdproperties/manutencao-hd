@@ -1,28 +1,23 @@
 // Seguros AL: avisos de renovação por email (pelo cenário do Make, como a frota) e no telemóvel (a quem tem acesso à Conformidade e seguros).
 // Em cada verificação sai no máximo um email e uma notificação por pessoa, com todas as apólices que precisam de atenção.
 import { todayLisbon, hourLisbon, fmtDate } from '../../public/js/dates.js';
-import { dueNotices, noticeKey, noticeText, policyName } from '../../public/js/seguros/regras.js';
+import { dueNotices, noticeKey, noticeText, policyName, DAYS_BEFORE } from '../../public/js/seguros/regras.js';
+import { daysText } from '../../public/js/avisos.js';
 import { sendMail } from '../fleet/emails.js';
 import { notifyUser } from '../push.js';
 import { REMINDER_HOUR } from '../notify.js';
+import { readSettings, setSetting } from '../settings.js';
+import { noticeKeys, noticeSettings, publicNoticeSettings } from '../avisos.js';
 
-const DEFAULT_TO = 'info@hdproperties.pt';
 const MAX_ERRORS = 5; // tentativas falhadas de email por aviso em 24 horas; depois espera
-const KEYS = ['seguros_recipients', 'app_url', 'make_webhook_url', 'make_key'];
+export const INSURANCE_DEFAULTS = { recipients: 'info@hdproperties.pt', days_before: DAYS_BEFORE, send_hour: REMINDER_HOUR };
 
-// O endereço do cenário do Make e a chave são os da frota (definições ou segredos da Cloudflare); nunca se mostram.
+// Para quem, quantos dias antes e a que hora (página Avisos da Conformidade e seguros, como nas outras áreas).
 export async function insuranceSettings(db, env = {}) {
-  const rows = await db.all(`SELECT key, value FROM settings WHERE key IN (${KEYS.map(() => '?').join(', ')})`, ...KEYS);
-  const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
-  return {
-    recipients: s.seguros_recipients || DEFAULT_TO,
-    app_url: s.app_url || null,
-    make_webhook_url: env.MAKE_WEBHOOK_URL || s.make_webhook_url || null,
-    make_key: env.MAKE_KEY || s.make_key || null,
-  };
+  return noticeSettings(await readSettings(db, noticeKeys('seguros')), 'seguros', INSURANCE_DEFAULTS, env);
 }
 
-export const publicInsuranceSettings = s => ({ recipients: s.recipients, email_configured: Boolean(s.make_webhook_url && s.make_key) });
+export const publicInsuranceSettings = publicNoticeSettings;
 
 /* ---------- conteúdo ---------- */
 
@@ -32,8 +27,9 @@ const short = n => n.left > 0 ? `${n.p.auto_renew ? 'renova' : 'acaba'} daqui a 
   : n.left === 0 ? `${n.p.auto_renew ? 'renova' : 'acaba'} hoje`
   : n.p.auto_renew ? 'renovação por registar' : 'acabou';
 
-// Email com a lista das apólices que precisam de atenção. `list`: avisos de dueNotices (com o nome da casa em p.house_name).
-export function noticeEmail(list, appUrl) {
+// Email com a lista das apólices que precisam de atenção. `list`: avisos de dueNotices (com o nome da casa em p.house_name);
+// `days`: os dias de aviso escolhidos (para o rodapé).
+export function noticeEmail(list, appUrl, days = DAYS_BEFORE) {
   const base = (appUrl || '').replace(/\/+$/, '');
   const one = list.length === 1 ? list[0] : null;
   const subject = one
@@ -62,7 +58,7 @@ export function noticeEmail(list, appUrl) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
   ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${one ? 'Abrir a apólice' : 'Abrir os seguros'}</a></p>` : ''}
 </td></tr>
-<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: 15 e 3 dias antes do fim de cada apólice e, depois do fim, uma vez por semana até a renovação ser registada. O destinatário altera-se em Alojamentos → Seguros → Definições.</td></tr>
+<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties: ${esc(daysText(days))} do fim de cada apólice e, depois do fim, uma vez por semana até a renovação ser registada. Os destinatários, os dias de aviso e a hora alteram-se em Conformidade e seguros → Avisos.</td></tr>
 </table>
 </td></tr></table></body></html>`;
   return { subject, html };
@@ -95,10 +91,18 @@ async function logOf(db, ids) {
 const logStmt = (db, n, channel, status, detail) =>
   db.stmt('INSERT INTO insurance_log (policy_id, end_date, step, channel, status, detail) VALUES (?, ?, ?, ?, ?, ?)', [n.p.id, n.p.end_date, n.step, channel, status, detail]);
 
-// A partir das 8h (Lisboa): envia os avisos que ainda não saíram. Um email que falhe volta a ser tentado na hora seguinte.
+// A partir da hora de envio (de Lisboa; por omissão, as 8h): envia os avisos que ainda não saíram. Um email que falhe
+// volta a ser tentado na hora seguinte. A hora de cada verificação fica em seguros_last_run (página Avisos).
 export async function insuranceReminders(db, env, { now = new Date() } = {}) {
-  if (hourLisbon(now) < REMINDER_HOUR) return { skipped: 'antes das 8h' };
-  const due = dueNotices(await db.all(ACTIVE), todayLisbon(now));
+  const s = await insuranceSettings(db, env);
+  if (hourLisbon(now) < s.send_hour) return { skipped: `antes das ${s.send_hour}h` };
+  const out = await sendDue(db, env, s, now);
+  await setSetting(db, 'seguros_last_run', now.toISOString());
+  return out;
+}
+
+async function sendDue(db, env, s, now) {
+  const due = dueNotices(await db.all(ACTIVE), todayLisbon(now), s.days_before);
   if (!due.length) return { sent: 0 };
   const log = await logOf(db, [...new Set(due.map(n => n.p.id))]);
   const done = channel => new Set(log.filter(r => r.channel === channel && r.status === 'enviado').map(r => noticeKey(r.policy_id, r.end_date, r.step)));
@@ -112,10 +116,9 @@ export async function insuranceReminders(db, env, { now = new Date() } = {}) {
 
   const emailDone = done('email');
   const byEmail = due.filter(n => !emailDone.has(n.key) && (errors.get(n.key) || 0) < MAX_ERRORS);
-  const s = byEmail.length ? await insuranceSettings(db, env) : null;
-  if (s?.recipients && s.make_webhook_url && s.make_key) {
+  if (byEmail.length && s.recipients && s.make_webhook_url && s.make_key) {
     let status = 'enviado', detail = s.recipients;
-    try { await sendMail(s, { to: s.recipients, ...noticeEmail(byEmail, s.app_url) }); }
+    try { await sendMail(s, { to: s.recipients, ...noticeEmail(byEmail, s.app_url, s.days_before) }); }
     catch (e) { status = 'erro'; detail = String(e.message).slice(0, 300); }
     await db.batch(byEmail.map(n => logStmt(db, n, 'email', status, detail)));
     out[status === 'enviado' ? 'sent' : 'failed'] = byEmail.length;
@@ -134,6 +137,6 @@ export async function insuranceReminders(db, env, { now = new Date() } = {}) {
   return out;
 }
 
-// Últimos avisos (para as definições).
+// Últimos avisos (para a página Avisos), com os emails de teste (policy_id 0 e end_date TEST_MARK, de public/js/avisos.js).
 export const recentLog = db => db.all(`SELECT l.id, l.policy_id, l.end_date, l.step, l.channel, l.status, l.detail, l.sent_at, h.name AS house_name, p.type, p.type_other
   FROM insurance_log l LEFT JOIN insurance_policies p ON p.id = l.policy_id LEFT JOIN houses h ON h.id = p.house_id ORDER BY l.id DESC LIMIT 30`);

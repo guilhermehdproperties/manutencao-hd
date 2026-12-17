@@ -1,5 +1,5 @@
 // Frota: conteúdo dos emails, envio através do cenário do Make e agendamento dos lembretes.
-import { todayLisbon, hourLisbon, fmtDate, TYPES } from '../../public/js/rules.js';
+import { todayLisbon, hourLisbon, fmtDate, addDays, TYPES } from '../../public/js/rules.js';
 import { fleetSettings, setSetting } from './settings.js';
 import { dueItems, upcomingItems, sentKey } from './reminders.js';
 import { syncOldEmails } from './import.js';
@@ -72,7 +72,8 @@ export function reminderEmail(item, appUrl) {
     d.notes ? ['Notas', d.notes] : null,
   ].filter(Boolean);
   const base = (appUrl || '').replace(/\/+$/, '');
-  const link = base ? `${base}/#frota/veiculo-${d.vehicle_id}` : '';
+  // O lembrete de exemplo do email de teste é de um veículo que não existe: o botão abre os prazos da frota.
+  const link = base ? `${base}/#frota/${d.vehicle_id ? `veiculo-${d.vehicle_id}` : 'prazos'}` : '';
   const td = 'padding:9px 0;border-top:1px solid #e4e8ec;vertical-align:top;font-size:14px;';
   const html = `<!doctype html><html lang="pt-PT"><body style="margin:0;padding:0;background:#f3f6f8;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f8;padding:24px 12px;font-family:Inter,Segoe UI,Arial,sans-serif;color:#1b2533;">
@@ -90,12 +91,19 @@ export function reminderEmail(item, appUrl) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     ${rows.map(([k, v]) => `<tr><td style="${td}color:#667085;width:42%;">${esc(k)}</td><td style="${td}font-weight:600;">${esc(v)}</td></tr>`).join('')}
   </table>
-  ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">Abrir ficha do veículo</a></p>` : ''}
+  ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">${d.vehicle_id ? 'Abrir ficha do veículo' : 'Abrir os prazos da frota'}</a></p>` : ''}
 </td></tr>
-<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela aplicação de gestão da HD Properties. Os dias de aviso e os destinatários alteram-se em Frota, Definições.</td></tr>
+<tr><td style="padding:16px 24px 20px;font-size:12px;line-height:1.5;color:#667085;">Enviado automaticamente pela Gestão HD Properties. Os destinatários, os dias de aviso e a hora alteram-se em Frota → Avisos.</td></tr>
 </table>
 </td></tr></table></body></html>`;
   return { subject, html };
+}
+
+// Lembrete de exemplo, para o email de teste: a inspeção de um veículo que não existe, no primeiro dia de aviso.
+export function sampleReminder(s, today, appUrl) {
+  const left = s.days_before[0] ?? 2;
+  const r = { id: 0, vehicle_id: 0, type: 'ipo', plate: 'AA-00-AA', make: 'Veículo', model: 'de exemplo', due_date: addDays(today, left), vkm: 0 };
+  return reminderEmail({ r, left }, appUrl);
 }
 
 /* ---------- lembretes ---------- */

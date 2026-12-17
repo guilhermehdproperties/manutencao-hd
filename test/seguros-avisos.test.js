@@ -8,6 +8,7 @@ import { openDb } from '../worker/db.js';
 import { insuranceReminders } from '../worker/seguros/avisos.js';
 import { b64url } from '../worker/bytes.js';
 import { addDays } from '../public/js/dates.js';
+import { setSetting } from '../worker/settings.js';
 
 const HOOK = 'https://hook.make.test/seguros';
 const env = { DB: fakeD1(), MAKE_WEBHOOK_URL: HOOK, MAKE_KEY: 'chave-de-teste' };
@@ -166,4 +167,28 @@ test('sem o envio de email configurado sai só a notificação; o email sai quan
   c = await check('2027-02-04T09:05:00Z');
   assert.deepEqual(c.r, { sent: 1, failed: 0, pushed: 0 });
   assert.equal(c.mails[0].subject, 'Seguro: Casa da Serra · renova daqui a 15 dias (19/02/2027)');
+});
+
+test('nos dias de aviso e a partir da hora escolhidos na página Avisos; fica a hora da última verificação', async () => {
+  await db.run(`UPDATE insurance_policies SET status = 'terminada' WHERE status = 'ativa'`);
+  const rio = await house('Casa do Rio');
+  await policy(rio, { start_date: '2026-04-01', end_date: '2027-03-31' });
+  await setSetting(db, 'seguros_days_before', '30,7');
+  await setSetting(db, 'seguros_send_hour', '10');
+  let c = await check('2027-03-01T09:05:00Z'); // 30 dias antes, mas antes das 10h
+  assert.deepEqual(c.r, { skipped: 'antes das 10h' });
+  c = await check('2027-03-01T10:05:00Z');
+  assert.deepEqual(c.r, { sent: 1, failed: 0, pushed: 4 });
+  assert.equal(c.mails[0].subject, 'Seguro: Casa do Rio · renova daqui a 30 dias (31/03/2027)');
+  assert.match(c.mails[0].html, /30 e 7 dias antes do fim de cada apólice/);
+  assert.match(c.mails[0].html, /Conformidade e seguros → Avisos/);
+  assert.equal((await db.first(`SELECT value FROM settings WHERE key = 'seguros_last_run'`)).value, '2027-03-01T10:05:00.000Z');
+  // 15 e 3 dias antes já não são dias de aviso (nem no email nem no telemóvel).
+  for (const day of ['2027-03-16', '2027-03-23']) {
+    c = await check(`${day}T10:05:00Z`);
+    assert.equal(c.mails.length + c.pushes.length, 0, day);
+  }
+  c = await check('2027-03-24T10:05:00Z');
+  assert.equal(c.mails[0].subject, 'Seguro: Casa do Rio · renova daqui a 7 dias (31/03/2027)');
+  assert.equal((await check('2027-03-28T10:05:00Z')).mails.length, 0);
 });

@@ -18,8 +18,8 @@ export const EXAM_CLS = { marcada: 'brand', feita: 'done', nao_feita: 'mute' };
 export const YEARLY_FROM = 50;
 export const ADULT_FROM = 18;
 export const ADMISSION_DAYS = 15;
-// Em breve: a 30 dias ou menos. Avisos por email 30 e 7 dias antes e, depois da data, uma vez por semana
-// até a consulta ser registada.
+// Em breve: a 30 dias ou menos. Avisos por email: por omissão, 30 e 7 dias antes (os dias e a hora escolhem-se na página
+// Avisos, rh_days_before) e, depois da data, uma vez por semana até a consulta ser registada.
 export const SOON_DAYS = 30;
 export const DAYS_BEFORE = [30, 7];
 export const EVERY_DAYS = 7;
@@ -157,13 +157,14 @@ export const NO_EXAM = 'sem-consulta';
 export const bookedDue = day => `marcada:${day}`;
 
 /**
- * Aviso do prazo para hoje: { step, left } ou null. `step` é 30 ou 7 antes da data (se um dia falhar,
- * sai no dia seguinte, sem repetir) e -1, -2, … depois da data (um por semana: dias 1 a 7, 8 a 14, …).
+ * Aviso do prazo para hoje: { step, left } ou null. `days`: os dias de aviso, do maior para o menor (por omissão 30 e 7).
+ * `step` é o dia de aviso antes da data (se um dia falhar, sai no dia seguinte, sem repetir) e -1, -2, … depois da data
+ * (um por semana: dias 1 a 7, 8 a 14, …).
  */
-export function dueNotice(dueDate, today) {
+export function dueNotice(dueDate, today, days = DAYS_BEFORE) {
   const left = diffDays(dueDate, today);
   if (left >= 0) {
-    const fired = DAYS_BEFORE.filter(o => o >= left);
+    const fired = days.filter(o => o >= left);
     return fired.length ? { step: Math.min(...fired), left } : null;
   }
   return { step: -Math.ceil(-left / EVERY_DAYS), left };
@@ -174,13 +175,13 @@ export const noticeKey = (workerId, due, step) => `${workerId}|${due}|${step}`;
 /**
  * Avisos de hoje, só de quem está a trabalhar (quem está de baixa ou saiu não recebe avisos, e quem tem consulta
  * marcada também não, até ao dia marcado). `kind`:
- * - antes: 30 e 7 dias antes do prazo; atraso: depois do prazo, uma vez por semana;
+ * - antes: nos dias de aviso antes do prazo (`days`, por omissão 30 e 7); atraso: depois do prazo, uma vez por semana;
  * - falta: sem nenhuma consulta feita registada, uma vez por semana (de segunda a domingo);
  * - confirmar: depois do dia de uma consulta marcada que ainda não foi dada como feita ou não feita, uma vez por semana.
  * `due` é o que fica no registo dos avisos; `key` junta o trabalhador, `due` e `step`, para nada se repetir.
  */
 const KIND_RANK = { atraso: 0, falta: 1, confirmar: 2, antes: 3 };
-export function dueNotices(rows, today) {
+export function dueNotices(rows, today, days = DAYS_BEFORE) {
   const out = [];
   const add = (r, kind, due, step, left) => out.push({ r, kind, due, step, left, key: noticeKey(r.w.id, due, step) });
   for (const r of rows) {
@@ -191,7 +192,7 @@ export function dueNotices(rows, today) {
     } else if (r.state === 'falta') {
       add(r, 'falta', NO_EXAM, weekOf(today), null);
     } else if (r.state !== 'marcada' && r.next.date) {
-      const n = dueNotice(r.next.date, today);
+      const n = dueNotice(r.next.date, today, days);
       if (n) add(r, n.left < 0 ? 'atraso' : 'antes', r.next.date, n.step, n.left);
     }
   }

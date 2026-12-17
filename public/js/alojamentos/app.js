@@ -1,6 +1,6 @@
 // Conformidade e seguros (para quem tem essa área): #alojamentos (painel), #alojamentos/casas, #alojamentos/casa-3 (ficha),
 // #alojamentos/verificar e #alojamentos/verificar/extintor. Os seguros (#alojamentos/seguros, …/apolices, …/apolice-3,
-// …/custos, …/definicoes) estão em seguros/app.js. Verificações da manutenção (equipa e administração da manutenção):
+// …/custos, …/avisos) estão em seguros/app.js. Verificações da manutenção (equipa e administração da manutenção):
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
 import { api, toast, confirmDialog, busy, closeModal, showFormError, plural } from '../core.js';
 import { store, loadStore, rebuild, patchChecks } from './store.js';
@@ -29,7 +29,8 @@ export const isLodging = name => name.startsWith('alojamentos') || name.startsWi
 /* ---------- endereços ---------- */
 
 // Endereços antigos dos seguros (emails e notificações já enviados) passam para os novos.
-const LEGACY = { seguros: 'alojamentos/seguros', 'seguros/apolices': 'alojamentos/apolices', 'seguros/custos': 'alojamentos/custos', 'seguros/definicoes': 'alojamentos/definicoes' };
+// As definições dos seguros passaram a chamar-se Avisos (como nas outras áreas).
+const LEGACY = { seguros: 'alojamentos/seguros', 'seguros/apolices': 'alojamentos/apolices', 'seguros/custos': 'alojamentos/custos', 'seguros/definicoes': 'alojamentos/avisos', 'alojamentos/definicoes': 'alojamentos/avisos' };
 
 function itemRoute(base, key) {
   const full = base === 'alojamentos';
@@ -44,7 +45,7 @@ function itemRoute(base, key) {
 
 export function parseLodgingRoute(h) {
   let m;
-  if (h.startsWith('seguros')) {
+  if (h.startsWith('seguros') || LEGACY[h]) {
     const to = LEGACY[h] || ((m = h.match(/^seguros\/apolice-(\d+)$/)) ? `alojamentos/apolice-${m[1]}` : null);
     if (!to) return null;
     history.replaceState(null, '', `#${to}`);
@@ -56,7 +57,7 @@ export function parseLodgingRoute(h) {
   if (h === 'alojamentos/verificar') return { name: 'alojamentos-verificar' };
   if ((m = h.match(/^alojamentos\/verificar\/(\w+)$/))) return itemRoute('alojamentos', m[1]);
   if ((m = h.match(/^alojamentos\/apolice-(\d+)$/))) return { name: 'alojamentos-apolice', id: Number(m[1]) };
-  if ((m = h.match(/^alojamentos\/(seguros|apolices|custos|definicoes)$/))) return { name: `alojamentos-${m[1]}` };
+  if ((m = h.match(/^alojamentos\/(seguros|apolices|custos|avisos)$/))) return { name: `alojamentos-${m[1]}` };
   if (h === 'verificacoes') return { name: 'verificacoes' };
   if ((m = h.match(/^verificacoes\/(\w+)$/))) return itemRoute('verificacoes', m[1]);
   return null;

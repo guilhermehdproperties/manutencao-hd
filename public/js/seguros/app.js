@@ -1,13 +1,14 @@
 // Seguros (na área Conformidade e seguros, para quem tem essa área): páginas #alojamentos/seguros, #alojamentos/apolices,
-// #alojamentos/apolice-3, #alojamentos/custos e #alojamentos/definicoes, os dados de cada uma e as ações dos botões
-// (todas com o prefixo "i-"). As casas, as apólices e as verificações vêm dos dados dos alojamentos (store.js).
+// #alojamentos/apolice-3, #alojamentos/custos e #alojamentos/avisos (antes …/definicoes), os dados de cada uma e as ações
+// dos botões (todas com o prefixo "i-"). As casas, as apólices e as verificações vêm dos dados dos alojamentos (store.js).
+// O formulário e o email de teste da página Avisos são os das outras áreas (../views-avisos.js).
 import { api, toast, confirmDialog, eur } from '../core.js';
 import { model, renderPanel, houseRows, houseCount, emptyPanelFilter, renderPolicies, policyList, renderPolicy, costsData, renderCosts, costsCsv, renderSettings, periodText } from './views.js';
 import { openPolicyForm, openRenewForm, uploadDocs } from './forms.js';
 import { store, loadStore } from '../alojamentos/store.js';
 
 export const INSURANCE_TITLES = {
-  'alojamentos-seguros': 'Seguros das casas', 'alojamentos-apolices': 'Apólices', 'alojamentos-custos': 'Custos dos seguros', 'alojamentos-definicoes': 'Avisos dos seguros',
+  'alojamentos-seguros': 'Seguros das casas', 'alojamentos-apolices': 'Apólices', 'alojamentos-custos': 'Custos dos seguros', 'alojamentos-avisos': 'Avisos dos seguros',
 };
 export const INSURANCE_ROUTES = Object.keys(INSURANCE_TITLES).concat('alojamentos-apolice');
 
@@ -25,7 +26,7 @@ export function showCover(state) { panelFilter.cover = state || ''; panelFilter.
 export async function loadInsurance(r) {
   const jobs = [loadStore()];
   if (r.name === 'alojamentos-apolice') jobs.push(api(`/seguros/${r.id}`).then(d => { ins.policy = d; }));
-  if (r.name === 'alojamentos-definicoes') jobs.push(api('/seguros/definicoes').then(d => { ins.settings = d; }));
+  if (r.name === 'alojamentos-avisos') jobs.push(api('/seguros/definicoes').then(d => { ins.settings = d; }));
   await Promise.all(jobs);
 }
 
@@ -37,7 +38,7 @@ export function drawInsurance(r) {
     'alojamentos-apolices': () => renderPolicies(ins.model, listFilter),
     'alojamentos-apolice': () => renderPolicy(ins.policy, ins.model),
     'alojamentos-custos': () => renderCosts(costsData(store.data, ins.model, costYear)),
-    'alojamentos-definicoes': () => renderSettings(ins.settings),
+    'alojamentos-avisos': () => renderSettings(ins.settings),
   }[r.name]();
 }
 
@@ -136,12 +137,6 @@ export const insuranceActions = {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 10_000);
   },
-  'i-test-email': async el => {
-    el.disabled = true;
-    try { await api('/seguros/definicoes/teste', { method: 'POST' }); toast(`Email de teste enviado para ${ins.settings.settings.recipients}.`); }
-    catch (err) { toast(err.message, true); }
-    finally { el.disabled = false; }
-  },
 };
 
 /* ---------- campos das páginas dos seguros (chamados pelos eventos da aplicação) ---------- */
@@ -174,21 +169,6 @@ async function addDocs(input) {
     toast(files.length > 1 ? 'Documentos guardados.' : 'Documento guardado.');
   } catch (err) { toast(err.message, true); }
   show({ keepScroll: true });
-}
-
-export async function insuranceSubmit(e) {
-  if (e.target.id !== 'insSettingsForm') return false;
-  e.preventDefault();
-  const btn = document.getElementById('insSettingsSave'), box = e.target.querySelector('.form-error');
-  btn.disabled = true;
-  box.hidden = true;
-  try {
-    await api('/seguros/definicoes', { method: 'PUT', body: { recipients: e.target.querySelector('[name=recipients]').value } });
-    toast('Definições guardadas.');
-    show({ keepScroll: true });
-  } catch (err) { box.textContent = err.message; box.hidden = false; }
-  finally { btn.disabled = false; }
-  return true;
 }
 
 // A aplicação dá a função que volta a desenhar a página atual.

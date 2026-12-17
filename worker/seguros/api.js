@@ -3,12 +3,12 @@
 import { json, body, bad, notFound } from '../http.js';
 import { mustArea } from '../roles.js';
 import { str, required, num, date, oneOf, id } from '../validate.js';
-import { emails } from '../fleet/validate.js';
 import { todayLisbon, addDays } from '../../public/js/dates.js';
 import { TYPES, PAYERS, FREQS, METHODS, FILE_KINDS, insurersOf, insurerKey, cleanInsurer } from '../../public/js/seguros/regras.js';
 import { insuranceSettings, publicInsuranceSettings, recentLog, noticeEmail } from './avisos.js';
 import { sendMail } from '../fleet/emails.js';
-import { setSetting } from '../fleet/settings.js';
+import { noticeStmts } from '../avisos.js';
+import { TEST_MARK } from '../../public/js/avisos.js';
 
 const MAX_FILE = 20 * 1024 * 1024;
 const ALLOWED = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf|text\/plain|application\/msword|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet))$/;
@@ -82,20 +82,28 @@ export function registerInsurance(api) {
   get('/api/seguros/definicoes', async ({ db, env }) =>
     json({ settings: publicInsuranceSettings(await insuranceSettings(db, env)), log: await recentLog(db) }));
 
-  put('/api/seguros/definicoes', async ({ db, req }) => {
-    const b = await body(req);
-    await setSetting(db, 'seguros_recipients', emails(b.recipients));
-    return json({ ok: true });
+  // Só muda o que vier (as páginas antigas só enviavam os destinatários): destinatários, dias de aviso e hora.
+  put('/api/seguros/definicoes', async ({ db, env, req }) => {
+    const stmts = noticeStmts(db, 'seguros', await body(req));
+    if (stmts.length) await db.batch(stmts);
+    return json({ ok: true, settings: publicInsuranceSettings(await insuranceSettings(db, env)) });
   });
 
+  // Email de teste: exemplos feitos com as mesmas regras dos avisos, com «[Teste]» no assunto. Fica nos últimos avisos.
   post('/api/seguros/definicoes/teste', async ({ db, env, url }) => {
     const s = await insuranceSettings(db, env);
     if (!s.make_webhook_url || !s.make_key) throw bad('O envio de email ainda não está configurado. É o mesmo da frota: fica pronto quando os dados da frota forem trazidos.');
     const today = todayLisbon();
+    const last = s.days_before[s.days_before.length - 1];
     const sample = (pid, house, left, extra) => ({ p: { id: pid, house_name: house, type: 'multirriscos', insurer: 'Seguradora', policy_number: '000000', end_date: addDays(today, left), auto_renew: 1, ...extra }, left, step: left });
-    const mail = noticeEmail([sample(1, 'Casa de exemplo A', 3), sample(2, 'Casa de exemplo B', -8, { auto_renew: 0 })], s.app_url || url.origin);
+    const mail = noticeEmail([sample(1, 'Casa de exemplo A', last), sample(2, 'Casa de exemplo B', -8, { auto_renew: 0 })], s.app_url || url.origin, s.days_before);
+    const log = (status, detail) => db.run('INSERT INTO insurance_log (policy_id, end_date, step, channel, status, detail) VALUES (0, ?, 0, ?, ?, ?)', TEST_MARK, 'email', status, detail);
     try { await sendMail(s, { to: s.recipients, subject: `[Teste] ${mail.subject}`, html: mail.html }); }
-    catch (e) { throw bad(`Não foi possível enviar: ${e.message}`); }
+    catch (e) {
+      await log('erro', String(e.message).slice(0, 300));
+      throw bad(`Não foi possível enviar: ${e.message}`);
+    }
+    await log('enviado', s.recipients);
     return json({ ok: true });
   });
 

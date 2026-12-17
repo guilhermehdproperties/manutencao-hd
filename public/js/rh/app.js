@@ -1,5 +1,6 @@
 // Recursos Humanos (para quem tem esta área): #rh (painel), #rh/trabalhadores (lista), #rh/trabalhador-3 (ficha) e #rh/avisos
 // (lembretes por email). Os dados vêm todos de /api/rh (são poucas dezenas de trabalhadores). Os botões têm o prefixo "h-".
+// O formulário e o email de teste da página Avisos são os das outras áreas (../views-avisos.js).
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural, fmtDate } from '../core.js';
 import { buildWorkers, compareRows, ageAt, bookedOf, KINDS, SITUATIONS, EXAM_STATUS } from './regras.js';
 import { renderPanel, renderWorkers, workerResults, stateChips, workersCsv, emptyWorkersFilter, renderWorker, renderSettings, pickList } from './views.js';
@@ -64,25 +65,6 @@ export function hrChange(e) {
   hr.filter.sort = e.target.value;
   put('hResults', workerResults(hr.rows, hr.filter, today()));
   return true;
-}
-
-export function hrSubmit(e) {
-  if (e.target.id !== 'hrSettingsForm') return false;
-  e.preventDefault();
-  saveSettings(e.target);
-  return true;
-}
-
-async function saveSettings(form) {
-  const btn = document.getElementById('hrSettingsSave'), box = form.querySelector('.form-error');
-  btn.disabled = true;
-  box.hidden = true;
-  try {
-    await api('/rh/definicoes', { method: 'PUT', body: { recipients: form.querySelector('[name=recipients]').value } });
-    toast('Definições guardadas.');
-    show({ keepScroll: true });
-  } catch (err) { box.textContent = err.message; box.hidden = false; }
-  finally { btn.disabled = false; }
 }
 
 function download(text, name) {
@@ -422,12 +404,6 @@ export const hrActions = {
     redrawList();
   },
   'h-csv': () => download(workersCsv(hr.rows, hr.filter), `trabalhadores-${today()}.csv`),
-  'h-test-email': async el => {
-    el.disabled = true;
-    try { await api('/rh/definicoes/teste', { method: 'POST' }); toast(`Email de teste enviado para ${hr.settings.settings.recipients}.`); }
-    catch (err) { toast(err.message, true); }
-    finally { el.disabled = false; }
-  },
 };
 
 // A aplicação dá a função que volta a desenhar a página atual.

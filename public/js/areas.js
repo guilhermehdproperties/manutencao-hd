@@ -33,13 +33,14 @@ const NAVS = {
     ['frota-veiculos', 'frota/veiculos', 'car', 'Veículos'],
     ['frota-prazos', 'frota/prazos', 'calendar', 'Prazos'],
     ['frota-historico', 'frota/historico', 'history', 'Histórico'],
-    ['frota-definicoes', 'frota/definicoes', 'settings', 'Definições', { tab: false }],
+    ['frota-avisos', 'frota/avisos', 'bell', 'Avisos', { tab: false }],
   ],
   conformidade: [
     ['alojamentos', 'alojamentos', 'dash', 'Painel'],
     ['alojamentos-casas', 'alojamentos/casas', 'check-circle', 'Conformidade'],
     ['alojamentos-verificar', 'alojamentos/verificar', 'clipboard', 'Verificar'],
     ['alojamentos-seguros', 'alojamentos/seguros', 'shield', 'Seguros'],
+    ['alojamentos-avisos', 'alojamentos/avisos', 'bell', 'Avisos', { tab: false }],
   ],
   rh: [
     ['rh', 'rh', 'dash', 'Painel'],

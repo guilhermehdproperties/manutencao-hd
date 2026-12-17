@@ -425,7 +425,7 @@ export function installGuide(p) {
 // O que chega ao telemóvel: os avisos das tarefas (com a manutenção) e os dos seguros (com a Conformidade e seguros).
 const pushWhat = s => [
   s.maintenance ? 'um aviso quando lhe atribuem ou mudam uma tarefa e às 8h do dia de cada tarefa' : null,
-  s.areas.has('conformidade') ? 'um aviso 15 e 3 dias antes do fim de cada seguro e, depois, uma vez por semana até a renovação ser registada' : null,
+  s.areas.has('conformidade') ? 'os avisos de renovação dos seguros (antes do fim de cada apólice, nos dias escolhidos em Avisos, e depois uma vez por semana até a renovação ser registada)' : null,
 ].filter(Boolean).join('; e ') || 'os avisos da aplicação';
 
 function pushCard(s) {

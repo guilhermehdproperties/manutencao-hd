@@ -4,13 +4,13 @@
 import { json, body, bad, notFound } from '../http.js';
 import { mustArea } from '../roles.js';
 import { str, required, date, time, oneOf, id } from '../validate.js';
-import { emails } from '../fleet/validate.js';
 import { todayLisbon, addDays, fmtDate } from '../../public/js/dates.js';
 import { addYears } from '../../public/js/rules.js';
 import { KINDS, SITUATIONS, EXAM_STATUS, birthYearFromAge, buildWorkers, dueNotices } from '../../public/js/rh/regras.js';
 import { hrSettings, publicHRSettings, recentLog, noticeEmail } from './avisos.js';
 import { sendMail } from '../fleet/emails.js';
-import { setSetting } from '../fleet/settings.js';
+import { noticeStmts } from '../avisos.js';
+import { TEST_MARK } from '../../public/js/avisos.js';
 
 const MAX_BATCH = 90; // a D1 aceita no máximo 100 valores por consulta
 const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -295,31 +295,39 @@ export function registerHR(api) {
   get('/api/rh/definicoes', async ({ db, env }) =>
     json({ settings: publicHRSettings(await hrSettings(db, env)), log: await recentLog(db) }));
 
-  put('/api/rh/definicoes', async ({ db, req }) => {
-    const b = await body(req);
-    await setSetting(db, 'rh_recipients', emails(b.recipients));
-    return json({ ok: true });
+  // Só muda o que vier (as páginas antigas só enviavam os destinatários): destinatários, dias de aviso e hora.
+  put('/api/rh/definicoes', async ({ db, env, req }) => {
+    const stmts = noticeStmts(db, 'rh', await body(req));
+    if (stmts.length) await db.batch(stmts);
+    return json({ ok: true, settings: publicHRSettings(await hrSettings(db, env)) });
   });
 
+  // Email de teste: exemplos feitos com as mesmas regras dos avisos, com «[Teste]» no assunto. Fica nos últimos avisos.
   post('/api/rh/definicoes/teste', async ({ db, env, url }) => {
     const s = await hrSettings(db, env);
     if (!s.make_webhook_url || !s.make_key) throw bad('O envio de email ainda não está configurado (é o mesmo da frota).');
     const today = todayLisbon();
     const year = +today.slice(0, 4);
-    // Exemplos com as mesmas regras dos avisos: sem consulta registada, consulta daqui a 30 dias e consulta marcada por confirmar.
+    // Exemplos com as mesmas regras dos avisos: sem consulta registada, consulta no primeiro dia de aviso (por omissão, daqui a
+    // 30 dias) e consulta marcada por confirmar.
     const workers = [
       { id: 1, name: 'Trabalhador de exemplo A', birth_year: year - 52, status: 'ativo' },
       { id: 2, name: 'Trabalhador de exemplo B', birth_year: year - 37, status: 'ativo' },
       { id: 3, name: 'Trabalhador de exemplo C', birth_year: year - 45, status: 'ativo' },
     ];
     const exams = [
-      { id: 1, worker_id: 2, date: addYears(addDays(today, 30), -2), kind: 'periodico', status: 'feita' },
+      { id: 1, worker_id: 2, date: addYears(addDays(today, s.days_before[0]), -2), kind: 'periodico', status: 'feita' },
       { id: 2, worker_id: 3, date: addYears(addDays(today, 200), -2), kind: 'periodico', status: 'feita' },
       { id: 3, worker_id: 3, date: addDays(today, -2), time: '09:30', kind: 'periodico', status: 'marcada' },
     ];
-    const mail = noticeEmail(dueNotices(buildWorkers(workers, exams, today), today), s.app_url || url.origin);
+    const mail = noticeEmail(dueNotices(buildWorkers(workers, exams, today), today, s.days_before), s.app_url || url.origin, s.days_before);
+    const log = (status, detail) => db.run('INSERT INTO hr_log (worker_id, due_date, step, channel, status, detail) VALUES (0, ?, 0, ?, ?, ?)', TEST_MARK, 'email', status, detail);
     try { await sendMail(s, { to: s.recipients, subject: `[Teste] ${mail.subject}`, html: mail.html }); }
-    catch (e) { throw bad(`Não foi possível enviar: ${e.message}`); }
+    catch (e) {
+      await log('erro', String(e.message).slice(0, 300));
+      throw bad(`Não foi possível enviar: ${e.message}`);
+    }
+    await log('enviado', s.recipients);
     return json({ ok: true });
   });
 }

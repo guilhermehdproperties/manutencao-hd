@@ -189,7 +189,7 @@ export function openHistoryForm({ entry, vehicle, vehicles, today }, after) {
 export async function openMailPreview(deadlineId) {
   let p;
   try { p = await api(`/deadlines/${deadlineId}/email-preview`); } catch (err) { return toast(err.message, true); }
-  openModal(html`${modalHead('Email de lembrete', p.send_on && !p.note ? `Enviado a ${fmtDate(p.send_on)}, à hora definida em Definições.` : '')}
+  openModal(html`${modalHead('Email de lembrete', p.send_on && !p.note ? `Enviado a ${fmtDate(p.send_on)}, à hora definida em Avisos.` : '')}
     ${p.note ? html`<div style="padding:12px 22px 0"><div class="notice info">${icon('mail', 'ico sm')}<span>${p.note}</span></div></div>` : ''}
     <dl class="mail-meta"><dt>De</dt><dd>${p.from}</dd><dt>Para</dt><dd>${p.to}</dd><dt>Assunto</dt><dd>${p.subject}</dd></dl>
     <iframe class="mail-frame" id="mailFrame" title="Pré-visualização do email" sandbox="allow-same-origin"></iframe>`, { wide: true });
