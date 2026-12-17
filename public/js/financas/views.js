@@ -43,9 +43,16 @@ function housesText(r) {
   return plural(r.houses.length, 'casa', 'casas');
 }
 
-const rentCell = r => (r.rent === null
-  ? html`<span class="muted" title="Este contrato tem renda variável: escreva a renda deste mês.">Por indicar</span>`
-  : r.rentPending ? html`<span class="fin-soft" title="Renda habitual do contrato (ainda por confirmar neste mês)">${eur(r.rent)}</span>` : eur(r.rent));
+// A renda do mês; a de época e a escrita só para esse mês ficam marcadas (as outras são a renda de todos os meses).
+const RENT_TAGS = {
+  epoca: ['época', 'Neste mês do ano o contrato tem outra renda (época).'],
+  mes: ['só este mês', 'Renda diferente só neste mês.'],
+};
+export const rentCell = r => {
+  if (r.rent === null) return html`<span class="muted" title="Este contrato não tem renda indicada para este mês.">Por indicar</span>`;
+  const tag = RENT_TAGS[r.rentKind];
+  return tag ? html`${eur(r.rent)} <span class="tag fin-tag" title="${tag[1]}">${tag[0]}</span>` : eur(r.rent);
+};
 
 function rentTable(rows, q) {
   const t = rentTotals(rows);
@@ -69,6 +76,7 @@ function rentCard(r, q) {
     ${housesText(r) ? html`<span class="ac-s">${housesText(r)}</span>` : ''}
     <span class="fin-lines">
       <span>Faturação</span><b>${r.filled ? eur(r.revenue) : '—'}</b>
+      <span>Renda</span><b>${rentCell(r)}</b>
       <span>Custos</span><b>${eur(r.costs)}</b>
       <span>Sobra</span><b>${leftCell(r)}</b>
     </span>
@@ -106,7 +114,7 @@ export function renderRents(f) {
       </span>
     </div>
     <div id="finResults">${rows.length ? rentResults(rows, q) : html`<div class="empty-big"><p>Nenhum contrato de renda em ${monthLabel(d.ym)}.</p></div>`}</div>
-    <p class="big-note fin-note">A renda aparece já preenchida com a renda habitual de cada contrato (a cinzento, até se guardar o mês). A manutenção são os orçamentos pagos nesse mês nas casas do contrato.</p>`;
+    <p class="big-note fin-note">A renda de cada contrato é a mesma todos os meses; ficam marcados os meses de época (outra renda nesses meses, todos os anos) e os valores escritos só para um mês. A manutenção são os orçamentos pagos nesse mês nas casas do contrato.</p>`;
 }
 
 /* ---------- casas à comissão ---------- */
@@ -203,7 +211,7 @@ export function renderSettings(sd) {
     extraFields: html`<div class="form-grid">${field('Dia de pagamento das rendas', 'pay_day', { value: s.pay_day, options: PAY_DAYS, hint: 'As rendas de cada mês pagam-se até este dia.' })}</div>`,
     rules: [
       ['Rendas', `Pagam-se até dia ${s.pay_day} de cada mês. O lembrete sai ${daysText(s.days_before)}, com as rendas desse mês (de cada contrato de renda) e o total`],
-      ['Renda variável', 'Se a renda desse mês ainda não estiver escrita, o email diz que está por indicar'],
+      ['Renda de cada mês', 'A do contrato (com os meses de época) ou a escrita só para esse mês. Os contratos com renda 0 nesse mês não aparecem; sem renda indicada, o email diz que está por indicar'],
       ['Hora', fromHour(s.send_hour)],
       ['Depois do dia', 'Não saem lembretes'],
     ],

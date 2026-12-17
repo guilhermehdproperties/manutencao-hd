@@ -5,9 +5,9 @@
 import { json, body, bad, notFound } from '../http.js';
 import { mustArea } from '../roles.js';
 import { str, required, num, id } from '../validate.js';
-import { todayLisbon } from '../../public/js/dates.js';
-import { isYm, overlaps, monthLabel } from '../../public/js/financas/regras.js';
-import { allHouses, contractsWithHouses } from './data.js';
+import { todayLisbon, MONTHS } from '../../public/js/dates.js';
+import { isYm, overlaps, monthLabel, rentPeriod, contractRent, sameRent } from '../../public/js/financas/regras.js';
+import { allHouses, contractsWithHouses, contractRents } from './data.js';
 import { financeSettings, publicFinanceSettings, settingsStmts, recentLog, sendTestEmail } from './avisos.js';
 
 const MAX_HOUSES = 60;
@@ -102,11 +102,24 @@ async function uniqueContract(db, name, exceptId = 0) {
 function contractInput(b) {
   return {
     name: required(b.name, 'o nome do contrato', 80).replace(/\s+/g, ' '),
-    rent: money(b.rent, 'renda mensal'),
     ...periodInput(b),
     notes: str(b.notes, 1000),
   };
 }
+
+// A renda do contrato: a de cada mês e, para as rendas que mudam conforme a época, os meses com outra renda (todos os anos).
+function rentInput(b) {
+  const src = b.season && typeof b.season === 'object' && !Array.isArray(b.season) ? b.season : {};
+  const season = {};
+  MONTHS.forEach((name, i) => {
+    const v = money(src[i + 1], `renda de ${name}`);
+    if (v !== null) season[i + 1] = v;
+  });
+  return { rent: money(b.rent, 'renda mensal'), season: Object.keys(season).length ? season : null };
+}
+
+const rentStmt = (db, cid, fromYm, r, userId) => db.stmt('INSERT INTO fin_contract_rents (contract_id, from_ym, rent, season, created_by) VALUES (?, ?, ?, ?, ?)',
+  [cid, fromYm, r.rent, r.season ? JSON.stringify(r.season) : null, userId]);
 
 const linkStmts = (db, cid, ids) => {
   const out = [];
@@ -148,25 +161,35 @@ export function registerFinance(api) {
   post('/api/financas/contratos', async ({ db, req, user }) => {
     const b = await body(req);
     const row = contractInput(b);
+    const rent = rentInput(b);
     await uniqueContract(db, row.name);
     const ids = await contractHouses(db, b.house_ids, row);
     const cid = await db.insert('fin_contracts', { ...row, created_by: user.id });
-    try { await db.batch(linkStmts(db, cid, ids)); } catch (e) { await db.run('DELETE FROM fin_contracts WHERE id = ?', cid); throw e; }
+    const stmts = linkStmts(db, cid, ids);
+    if (rent.rent !== null || rent.season) stmts.push(rentStmt(db, cid, row.from_ym, rent, user.id));
+    try { await db.batch(stmts); } catch (e) { await db.run('DELETE FROM fin_contracts WHERE id = ?', cid); throw e; }
     return json({ ok: true, id: cid });
   });
 
-  put('/api/financas/contratos/:id', async ({ db, req, params }) => {
+  // Se a renda mudar, a nova conta a partir do mês escolhido (rent_from; por omissão, o mês atual) e substitui as que contavam
+  // a partir desse mês; os meses anteriores ficam com a renda que tinham.
+  put('/api/financas/contratos/:id', async ({ db, req, params, user }) => {
     const c = await contractOr404(db, params.id);
     const b = await body(req);
     const row = contractInput(b);
+    const rent = rentInput(b);
     await uniqueContract(db, row.name, c.id);
     const ids = await contractHouses(db, b.house_ids, row, c.id);
+    const rents = await contractRents(db, c.id);
+    const from = ymInput(b.rent_from, 'mês a partir do qual conta a renda', false) || (rents.length ? todayLisbon().slice(0, 7) : row.from_ym);
+    const changed = !sameRent(rentPeriod({ rents }, from), rent);
     await db.batch([
       db.updateStmt('fin_contracts', c.id, { ...row, updated_at: stamp() }),
       db.stmt('DELETE FROM fin_contract_houses WHERE contract_id = ?', [c.id]),
       ...linkStmts(db, c.id, ids),
+      ...(changed ? [db.stmt('DELETE FROM fin_contract_rents WHERE contract_id = ? AND from_ym >= ?', [c.id, from]), rentStmt(db, c.id, from, rent, user.id)] : []),
     ]);
-    return json({ ok: true });
+    return json({ ok: true, rent_changed: changed });
   });
 
   // Só para um contrato criado por engano: com valores guardados, termina-se indicando o último mês.
@@ -174,7 +197,7 @@ export function registerFinance(api) {
     const c = await contractOr404(db, params.id);
     const saved = await db.first('SELECT COUNT(*) AS n FROM fin_rent_months WHERE contract_id = ?', c.id);
     if (saved.n) throw bad(`Este contrato já tem valores guardados (${saved.n === 1 ? '1 mês' : `${saved.n} meses`}). Para o terminar, indique o último mês.`);
-    await db.run('DELETE FROM fin_contracts WHERE id = ?', c.id);
+    await db.batch([db.stmt('DELETE FROM fin_contract_rents WHERE contract_id = ?', [c.id]), db.stmt('DELETE FROM fin_contracts WHERE id = ?', [c.id])]);
     return json({ ok: true });
   });
 
@@ -185,6 +208,9 @@ export function registerFinance(api) {
     const b = await body(req);
     const row = Object.fromEntries(Object.entries(RENT_MONEY).map(([k, label]) => [k, money(b[k], label)]));
     row.notes = str(b.notes, 1000);
+    // Uma renda igual à do contrato nesse mês não fica guardada como diferente.
+    const base = row.rent === null ? null : contractRent({ rents: await contractRents(db, c.id) }, ym).rent;
+    if (base !== null && Math.round(base * 100) === Math.round(row.rent * 100)) row.rent = null;
     const saved = await db.first('SELECT 1 AS ok FROM fin_rent_months WHERE contract_id = ? AND ym = ?', c.id, ym);
     monthAllowed(c, ym, saved, 'Este contrato');
     if (Object.values(row).every(v => v === null)) {

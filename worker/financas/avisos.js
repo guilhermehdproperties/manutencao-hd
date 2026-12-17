@@ -49,7 +49,7 @@ export function rentEmail(n, rows, appUrl, s) {
   const td = 'padding:10px 0;border-top:1px solid #e4e8ec;vertical-align:top;font-size:14px;line-height:1.45;';
   const lines = rows.map(r => `<tr>
     <td style="${td}padding-right:12px;"><b>${esc(r.name)}</b>${r.houses.length > 1 ? `<br><span style="color:#667085;font-size:13px;">${r.houses.length} casas</span>` : ''}</td>
-    <td style="${td}text-align:right;white-space:nowrap;">${r.rent === null ? '<span style="color:#b54708;">Por indicar (renda variável)</span>' : esc(eur(r.rent))}</td>
+    <td style="${td}text-align:right;white-space:nowrap;">${r.rent === null ? '<span style="color:#b54708;">Por indicar</span>' : esc(eur(r.rent))}</td>
   </tr>`).join('');
   const total = `<tr><td style="${td}font-weight:700;">Total</td><td style="${td}text-align:right;font-weight:700;white-space:nowrap;">${esc(eur(t.rent))}</td></tr>`;
   const html = `<!doctype html><html lang="pt-PT"><body style="margin:0;padding:0;background:#f3f6f8;">
@@ -64,7 +64,7 @@ export function rentEmail(n, rows, appUrl, s) {
 </td></tr>
 <tr><td style="padding:22px 24px 6px;">
   <h1 style="margin:0 0 10px;font-size:20px;line-height:1.35;font-weight:700;color:#1b2533;">Rendas a pagar até ${esc(fmtDate(n.due))}</h1>
-  <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#3d4a5c;">Lembrete: as rendas de ${esc(monthLabel(n.ym))} pagam-se até dia ${Number(n.due.slice(8))} (${esc(whenText(n.step))}). Estas são as rendas dos contratos registados na aplicação${missing.length ? `; ${missing.length === 1 ? '1 contrato tem' : `${missing.length} contratos têm`} renda variável, ainda por indicar neste mês` : ''}.</p>
+  <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#3d4a5c;">Lembrete: as rendas de ${esc(monthLabel(n.ym))} pagam-se até dia ${Number(n.due.slice(8))} (${esc(whenText(n.step))}). Estas são as rendas dos contratos registados na aplicação${missing.length ? `; ${missing.length === 1 ? '1 contrato ainda não tem' : `${missing.length} contratos ainda não têm`} a renda deste mês indicada` : ''}.</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${lines}${rows.length > 1 ? total : ''}</table>
   ${link ? `<p style="margin:20px 0 6px;"><a href="${esc(link)}" style="display:inline-block;background:#38b6e0;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;">Abrir as casas com renda</a></p>` : ''}
 </td></tr>
@@ -74,12 +74,15 @@ export function rentEmail(n, rows, appUrl, s) {
   return { subject, html };
 }
 
-// Rendas de um mês (os contratos desse mês, com a renda desse mês ou a habitual).
+// Rendas a pagar num mês: os contratos desse mês, com a renda desse mês (sem os que nesse mês têm renda 0, como os
+// contratos que só pagam em alguns meses).
+const toPay = rows => rows.filter(r => r.rent !== 0);
+
 async function rentsOf(db, ym) {
   const [contracts, houses, months] = await Promise.all([
     contractsWithHouses(db), allHouses(db), db.all('SELECT * FROM fin_rent_months WHERE ym = ?', ym),
   ]);
-  return rentRows({ contracts, houses, months, quotes: [] }, ym);
+  return toPay(rentRows({ contracts, houses, months, quotes: [] }, ym));
 }
 
 /* ---------- verificação de hora a hora ---------- */
@@ -105,7 +108,7 @@ async function sendDue(db, s, now) {
     if (log.some(r => r.status === 'enviado')) continue;
     if (log.filter(r => r.status === 'erro' && now - Date.parse(r.sent_at.replace(' ', 'T') + 'Z') <= 864e5).length >= MAX_ERRORS) continue;
     const rows = await rentsOf(db, n.ym);
-    if (!rows.length) continue; // sem contratos de renda nesse mês, não há nada para pagar
+    if (!rows.length) continue; // sem rendas a pagar nesse mês, não há email
     if (!s.recipients || !s.make_webhook_url || !s.make_key) return { sent, failed, skipped: 'email por configurar' };
     try {
       await sendMail(s, { to: s.recipients, ...rentEmail(n, rows, s.app_url, s) });
@@ -133,7 +136,7 @@ export async function sendTestEmail(db, env, origin) {
   const n = { ym, due, step: diffDays(due, today) };
   let rows = await rentsOf(db, ym);
   if (!rows.length) {
-    const c = (id, name, rent, house_ids) => ({ id, name, rent, from_ym: ym, to_ym: null, house_ids });
+    const c = (id, name, rent, house_ids) => ({ id, name, from_ym: ym, to_ym: null, house_ids, rents: [{ from_ym: ym, rent, season: null }] });
     rows = rentRows({ contracts: [c(1, 'Contrato de exemplo A', 1200, [1]), c(2, 'Contrato de exemplo B', 4500, [2, 3])], houses: [], months: [], quotes: [] }, ym);
   }
   const mail = rentEmail(n, rows, s.app_url || origin, s);

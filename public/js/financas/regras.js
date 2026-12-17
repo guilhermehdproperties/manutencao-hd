@@ -45,11 +45,56 @@ export function paidByHouse(quotes, ym) {
 
 const housesOf = (ids, names) => ids.map(id => ({ id, name: names.get(id) ?? 'Casa apagada' })).sort(byName);
 
+/* ---------- a renda de cada contrato ---------- */
+
+// A maioria das rendas é igual todos os meses; algumas mudam conforme a época (segundo o contrato) e todas podem mudar com
+// o tempo (por exemplo, a atualização anual). c.rents tem as rendas do contrato pela ordem do primeiro mês em que contam
+// (from_ym), cada uma com a renda de cada mês (rent; vazia: por indicar) e os meses com outra renda todos os anos
+// (season: { 6: 7500.5, 7: 9000 }). Num mês conta a última até esse mês; antes da primeira, a primeira.
+export function rentPeriod(c, ym) {
+  let p = null;
+  for (const x of c.rents || []) if (!p || x.from_ym <= ym) p = x;
+  return p;
+}
+
+// A renda do contrato num mês (sem os valores escritos só para esse mês) e se é a da época.
+export function contractRent(c, ym) {
+  const p = rentPeriod(c, ym);
+  const s = p?.season?.[Number(ym.slice(5, 7))];
+  return has(s) ? { rent: s, seasonal: true } : { rent: p?.rent ?? null, seasonal: false };
+}
+
+// Os meses de época agrupados pelo valor, pela ordem do ano: [{ months: [6, 7, 8, 9], value: 3650.4 }].
+export function seasonGroups(season) {
+  const out = [];
+  for (let m = 1; m <= 12; m++) {
+    const v = season?.[m];
+    if (!has(v)) continue;
+    const g = out.find(x => cents(x.value) === cents(v));
+    if (g) g.months.push(m); else out.push({ months: [m], value: v });
+  }
+  return out;
+}
+
+// "junho", "julho e agosto", "de junho a setembro", "março e setembro", "janeiro, março e maio".
+export function monthsText(months) {
+  const names = months.map(m => MONTHS[m - 1]);
+  if (months.length > 2 && months.every((m, i) => !i || m === months[i - 1] + 1)) return `de ${names[0]} a ${names.at(-1)}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0] || '';
+}
+
+// Duas rendas iguais (a de cada mês e os meses de época), ao cêntimo.
+export function sameRent(a, b) {
+  const c = v => (has(v) ? cents(v) : null);
+  const key = x => JSON.stringify([c(x?.rent), ...MONTHS.map((_, i) => c(x?.season?.[i + 1]))]);
+  return key(a) === key(b);
+}
+
 /* ---------- casas com renda ---------- */
 
 // Linhas de um mês: os contratos desse mês e os que têm valores guardados nesse mês.
-// d: { contracts (cada um com house_ids), houses, months (desse mês), quotes (pagos nesse mês) }.
-// A renda é a desse mês, se foi guardada; senão, a habitual do contrato. Sobra = faturação − todos os custos.
+// d: { contracts (cada um com house_ids e rents), houses, months (desse mês), quotes (pagos nesse mês) }.
+// A renda é a escrita só para esse mês, se houver; senão, a do contrato. Sobra = faturação − todos os custos.
 export function rentRows(d, ym) {
   const saved = new Map(d.months.filter(m => m.ym === ym).map(m => [m.contract_id, m]));
   const paid = paidByHouse(d.quotes, ym);
@@ -57,9 +102,10 @@ export function rentRows(d, ym) {
   return d.contracts.filter(c => covers(c, ym) || saved.has(c.id)).map(c => {
     const row = saved.get(c.id) || null;
     const quotes = c.house_ids.flatMap(id => paid.get(id)?.quotes || []).sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)) || a.id - b.id);
+    const base = contractRent(c, ym);
     const v = {
       revenue: row?.revenue ?? null,
-      rent: row?.rent ?? c.rent ?? null,
+      rent: row?.rent ?? base.rent,
       electricity: row?.electricity ?? null, water: row?.water ?? null, telecom: row?.telecom ?? null, gas: row?.gas ?? null,
       maintenance: euros(c.house_ids.reduce((a, id) => a + (paid.get(id)?.cents || 0), 0)),
       cleaning: row?.cleaning ?? null,
@@ -67,8 +113,9 @@ export function rentRows(d, ym) {
     const costs = RENT_COSTS.reduce((a, [k]) => a + cents(v[k]), 0);
     return {
       c, name: c.name, row, houses: housesOf(c.house_ids, names), quotes, ...v,
-      // A renda ainda não foi confirmada neste mês (é a habitual) ou falta (contrato com renda variável).
-      rentPending: !has(row?.rent), costs: euros(costs), left: euros(cents(v.revenue) - costs), filled: has(v.revenue),
+      // De onde vem a renda deste mês: a do contrato ('fixa'), a da época ('epoca') ou um valor só deste mês ('mes').
+      rentKind: has(row?.rent) && (!has(base.rent) || cents(row.rent) !== cents(base.rent)) ? 'mes' : base.seasonal ? 'epoca' : 'fixa',
+      costs: euros(costs), left: euros(cents(v.revenue) - costs), filled: has(v.revenue),
     };
   }).sort(byName);
 }

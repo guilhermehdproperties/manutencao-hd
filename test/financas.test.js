@@ -8,7 +8,7 @@ import { openDb } from '../worker/db.js';
 import { sessionSecret, sessionCookie } from '../worker/auth.js';
 import worker from '../worker/index.js';
 import { covers, overlaps, periodText, monthLabel, rentRows, rentTotals, commissionRows, commissionTotals, hdShare, rentCsv, commissionCsv,
-  rentNotices, parsePayDay, noticeLabel } from '../public/js/financas/regras.js';
+  rentNotices, parsePayDay, noticeLabel, rentPeriod, contractRent, seasonGroups, monthsText, sameRent } from '../public/js/financas/regras.js';
 import { financeReminders, sendTestEmail } from '../worker/financas/avisos.js';
 
 /* ---------- regras ---------- */
@@ -28,13 +28,15 @@ test('meses: o primeiro e o último contam; sem último, continua', () => {
   assert.equal(monthLabel('2026-12'), 'dezembro de 2026');
 });
 
-test('casas com renda: renda do mês ou a habitual, manutenção dos orçamentos pagos e quanto sobra', () => {
+const fixed = (from_ym, rent, season = null) => [{ from_ym, rent, season }];
+
+test('casas com renda: a renda do contrato ou a escrita só para o mês, manutenção dos orçamentos pagos e quanto sobra', () => {
   const d = {
     houses: H,
     contracts: [
-      { id: 10, name: 'Bloco Teste', rent: 1000, from_ym: '2026-01', to_ym: null, house_ids: [1, 2] },
-      { id: 11, name: 'Casa da Ponte', rent: null, from_ym: '2026-01', to_ym: null, house_ids: [3] }, // renda variável
-      { id: 12, name: 'Antigo', rent: 500, from_ym: '2025-01', to_ym: '2025-12', house_ids: [] }, // já acabou
+      { id: 10, name: 'Bloco Teste', from_ym: '2026-01', to_ym: null, house_ids: [1, 2], rents: fixed('2026-01', 1000) },
+      { id: 11, name: 'Casa da Ponte', from_ym: '2026-01', to_ym: null, house_ids: [3], rents: [] }, // sem renda indicada
+      { id: 12, name: 'Antigo', from_ym: '2025-01', to_ym: '2025-12', house_ids: [], rents: fixed('2025-01', 500) }, // já acabou
     ],
     months: [{ contract_id: 10, ym: '2026-05', revenue: 3000.1, rent: 1100, electricity: 80.2, water: null, telecom: 30, gas: null, cleaning: 120 }],
     quotes: [
@@ -47,22 +49,49 @@ test('casas com renda: renda do mês ou a habitual, manutenção dos orçamentos
   assert.deepEqual(rows.map(r => r.name), ['Bloco Teste', 'Casa da Ponte']); // o contrato que acabou não aparece
   const [a, b] = rows;
   assert.deepEqual(a.houses.map(h => h.name), ['Casa do Rio', 'Casa do Vale']);
-  assert.equal(a.rent, 1100); // a renda guardada nesse mês
-  assert.equal(a.rentPending, false);
+  assert.equal(a.rent, 1100); // a renda escrita só para esse mês
+  assert.equal(a.rentKind, 'mes');
   assert.equal(a.maintenance, 140.15);
   assert.deepEqual(a.quotes.map(q => q.id), [2, 1]); // pela data do pagamento
   assert.equal(a.costs, 1470.35); // 1100 + 80,20 + 30 + 140,15 + 120, sem os erros de arredondamento das contas com vírgula
   assert.equal(a.left, 1529.75);
   assert.equal(a.filled, true);
-  // Sem nada guardado: a renda variável falta, a faturação também; a manutenção conta na mesma.
-  assert.deepEqual([b.rent, b.rentPending, b.revenue, b.maintenance, b.costs, b.left, b.filled], [null, true, null, 0.1, 0.1, -0.1, false]);
-  // Noutro mês, a renda habitual (ainda por confirmar).
+  // Sem renda indicada e sem nada guardado: a renda e a faturação faltam; a manutenção conta na mesma.
+  assert.deepEqual([b.rent, b.revenue, b.maintenance, b.costs, b.left, b.filled], [null, null, 0.1, 0.1, -0.1, false]);
+  // Noutro mês, a renda do contrato.
   const june = rentRows(d, '2026-06')[0];
-  assert.deepEqual([june.rent, june.rentPending, june.left], [1000, true, -1000]);
+  assert.deepEqual([june.rent, june.rentKind, june.left], [1000, 'fixa', -1000]);
   const t = rentTotals(rows);
   assert.deepEqual([t.count, t.filled, t.revenue, t.rent, t.maintenance, t.costs, t.left], [2, 1, 3000.1, 1100, 140.25, 1470.45, 1529.75]); // a sobra só dos preenchidos
   // Um contrato fora dos seus meses aparece só se tiver valores guardados nesse mês.
   assert.equal(rentRows({ ...d, months: [{ contract_id: 12, ym: '2026-05', revenue: 10 }] }, '2026-05').length, 3);
+});
+
+test('renda de cada contrato: igual todos os meses, com meses de época e com mudanças ao longo do tempo', () => {
+  // Atualização em abril e verão com outra renda todos os anos (de junho a setembro).
+  const c = { rents: [{ from_ym: '2026-01', rent: 2000, season: null }, { from_ym: '2026-04', rent: 2044.8, season: { 6: 3650.4, 7: 3650.4, 8: 3650.4, 9: 3650.4 } }] };
+  const months = ['2025-12', '2026-03', '2026-04', '2026-06', '2026-09', '2026-10', '2027-07'];
+  assert.deepEqual(months.map(ym => contractRent(c, ym).rent), [2000, 2000, 2044.8, 3650.4, 3650.4, 2044.8, 3650.4]); // antes da primeira, a primeira
+  assert.deepEqual(['2026-07', '2026-10'].map(ym => contractRent(c, ym).seasonal), [true, false]);
+  assert.equal(rentPeriod(c, '2026-05').from_ym, '2026-04');
+  assert.equal(rentPeriod({ rents: [] }, '2026-05'), null);
+  assert.deepEqual(contractRent({ rents: [] }, '2026-05'), { rent: null, seasonal: false });
+  // Só paga em alguns meses (0 nos outros), todos os anos.
+  const twice = { rents: fixed('2026-03', 0, { 3: 2500, 9: 2500 }) };
+  assert.deepEqual(['2026-03', '2026-05', '2026-09', '2027-03'].map(ym => contractRent(twice, ym).rent), [2500, 0, 2500, 2500]);
+  // Os meses de época por escrito.
+  assert.deepEqual(seasonGroups(c.rents[1].season), [{ months: [6, 7, 8, 9], value: 3650.4 }]);
+  assert.deepEqual(seasonGroups({ 6: 7500.5, 7: 9000, 8: 9000 }).map(g => monthsText(g.months)), ['junho', 'julho e agosto']);
+  assert.deepEqual([monthsText([3, 9]), monthsText([6, 7, 8, 9]), monthsText([1, 3, 5])], ['março e setembro', 'de junho a setembro', 'janeiro, março e maio']);
+  assert.deepEqual(seasonGroups(null), []);
+  // Rendas iguais ao cêntimo (sem época é o mesmo que uma época vazia).
+  assert.equal(sameRent({ rent: 1000, season: null }, { rent: 1000.001, season: {} }), true);
+  assert.equal(sameRent({ rent: 1000, season: null }, { rent: 1000, season: { 8: 1500 } }), false);
+  assert.equal(sameRent(null, { rent: null, season: null }), true);
+  // Um mês com o valor da época continua a ser época; outro valor fica só nesse mês.
+  const row = ym => rentRows({ houses: H, quotes: [], contracts: [{ id: 1, name: 'Verão', from_ym: '2026-01', to_ym: null, house_ids: [1], ...c }],
+    months: [{ contract_id: 1, ym: '2026-07', rent: 3650.4 }, { contract_id: 1, ym: '2026-10', rent: 5000 }] }, ym)[0];
+  assert.deepEqual(['2026-06', '2026-07', '2026-10', '2026-11'].map(ym => [row(ym).rent, row(ym).rentKind]), [[3650.4, 'epoca'], [3650.4, 'epoca'], [5000, 'mes'], [2044.8, 'fixa']]);
 });
 
 test('casas à comissão: percentagem do mês ou a da casa, parte da HD Properties e despesas diversas', () => {
@@ -100,7 +129,7 @@ test('casas à comissão: percentagem do mês ou a da casa, parte da HD Properti
 test('folhas para o Excel: vírgula decimal, totais e as despesas diversas descritas', () => {
   const d = {
     houses: H,
-    contracts: [{ id: 10, name: 'Bloco "Teste"', rent: 1000, from_ym: '2026-01', to_ym: null, house_ids: [1, 2] }],
+    contracts: [{ id: 10, name: 'Bloco "Teste"', from_ym: '2026-01', to_ym: null, house_ids: [1, 2], rents: fixed('2026-01', 1000) }],
     months: [{ contract_id: 10, ym: '2026-05', revenue: 2500.5, rent: 1000, electricity: 50 }],
     quotes: [],
   };
@@ -179,17 +208,20 @@ test('contratos de renda: nome, casas e meses obrigatórios; cada casa num só c
   assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'Bloco Teste', from_ym: '2026-05', to_ym: '2026-04', house_ids: [vale] }), /último mês não pode ser antes/);
   assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'Bloco Teste', from_ym: '2026-01', house_ids: [9999] }), /já não existe/);
   assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'Bloco Teste', from_ym: '2026-01', rent: -5, house_ids: [vale] }), /renda mensal/);
+  assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'Bloco Teste', from_ym: '2026-01', rent: 5, season: { 7: 'muito' }, house_ids: [vale] }), /renda de julho/);
   const r = await call('POST', '/api/financas/contratos', fin, { name: ' Bloco   Teste ', rent: '1000', from_ym: '2026-01', house_ids: [vale, rio, vale] });
   assert.equal(r.status, 200);
   bloco = r.data.id;
   assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'bloco teste', from_ym: '2026-01', house_ids: [ponte] }), /Já existe um contrato com este nome/);
   assert.match(await error('POST', '/api/financas/contratos', fin, { name: 'Outro', from_ym: '2026-01', house_ids: [ponte, rio] }), /«Casa do Rio» já está no contrato «Bloco Teste»/);
   const d = (await call('GET', '/api/financas/rendas?mes=2026-05', fin)).data;
-  assert.deepEqual(d.contracts.map(c => [c.name, c.rent, c.from_ym, c.to_ym, c.house_ids.sort()]), [['Bloco Teste', 1000, '2026-01', null, [vale, rio].sort()]]);
+  assert.deepEqual(d.contracts.map(c => [c.name, c.rents, c.from_ym, c.to_ym, c.house_ids.sort()]), [['Bloco Teste', fixed('2026-01', 1000), '2026-01', null, [vale, rio].sort()]]);
   // Alterar: as casas passam a ser as novas (a Casa do Vale sai e fica livre para outro contrato).
-  assert.equal((await call('PUT', `/api/financas/contratos/${bloco}`, fin, { name: 'Bloco Teste', rent: 1000, from_ym: '2026-01', house_ids: [rio, moinho] })).status, 200);
+  const put = await call('PUT', `/api/financas/contratos/${bloco}`, fin, { name: 'Bloco Teste', rent: 1000, from_ym: '2026-01', house_ids: [rio, moinho] });
+  assert.deepEqual([put.status, put.data.rent_changed], [200, false]); // a renda é a mesma: nada muda nela
   const again = (await call('GET', '/api/financas/rendas?mes=2026-05', fin)).data.contracts[0];
   assert.deepEqual(again.house_ids.sort(), [rio, moinho].sort());
+  assert.deepEqual(again.rents, fixed('2026-01', 1000));
   assert.equal((await call('PUT', '/api/financas/contratos/9999', fin, { name: 'X', from_ym: '2026-01', house_ids: [vale] })).status, 404);
 });
 
@@ -264,6 +296,38 @@ test('valores de uma casa à comissão num mês: a percentagem fica guardada e a
   assert.equal(commissionRows(june, '2026-06').find(r => r.id === vale).percent, 30);
 });
 
+test('renda do contrato: muda a partir do mês escolhido, com meses de época; um mês com a renda do contrato não fica como diferente', async () => {
+  const base = { name: 'Ponte', from_ym: '2026-07', house_ids: [ponte] };
+  const id = (await call('POST', '/api/financas/contratos', fin, { ...base, rent: 700, season: { 8: 900 } })).data.id;
+  const rentIn = async ym => {
+    const r = rentRows((await call('GET', `/api/financas/rendas?mes=${ym}`, fin)).data, ym).find(x => x.c.id === id);
+    return [r.rent, r.rentKind];
+  };
+  assert.deepEqual([await rentIn('2026-07'), await rentIn('2026-08')], [[700, 'fixa'], [900, 'epoca']]);
+  // Atualização a partir de outubro: os meses antes ficam com a renda que tinham.
+  let r = await call('PUT', `/api/financas/contratos/${id}`, fin, { ...base, rent: 715.68, season: { 8: 920.16 }, rent_from: '2026-10' });
+  assert.deepEqual([r.status, r.data.rent_changed], [200, true]);
+  assert.deepEqual([await rentIn('2026-09'), await rentIn('2026-10'), await rentIn('2027-08')], [[700, 'fixa'], [715.68, 'fixa'], [920.16, 'epoca']]);
+  // Guardar sem mudar a renda não acrescenta nada; corrigir a mesma mudança substitui-a.
+  r = await call('PUT', `/api/financas/contratos/${id}`, fin, { ...base, rent: 715.68, season: { 8: 920.16 }, rent_from: '2026-12' });
+  assert.equal(r.data.rent_changed, false);
+  r = await call('PUT', `/api/financas/contratos/${id}`, fin, { ...base, rent: 715.7, season: { 8: 920.16 }, rent_from: '2026-10' });
+  assert.equal(r.data.rent_changed, true);
+  assert.match(await error('PUT', `/api/financas/contratos/${id}`, fin, { ...base, rent: 1, rent_from: '2026-13' }), /Mês inválido/);
+  const rents = await db.all('SELECT from_ym, rent, season FROM fin_contract_rents WHERE contract_id = ? ORDER BY from_ym', id);
+  assert.deepEqual(rents.map(x => [x.from_ym, x.rent, x.season]), [['2026-07', 700, '{"8":900}'], ['2026-10', 715.7, '{"8":920.16}']]);
+  // Num mês, a mesma renda do contrato não fica guardada como diferente; outro valor fica só nesse mês.
+  await call('PUT', `/api/financas/rendas/${id}/2026-11`, fin, { rent: 715.7, electricity: 30 });
+  await call('PUT', `/api/financas/rendas/${id}/2026-12`, fin, { rent: 650 });
+  const saved = await db.all('SELECT ym, rent, electricity FROM fin_rent_months WHERE contract_id = ? ORDER BY ym', id);
+  assert.deepEqual(saved.map(x => [x.ym, x.rent, x.electricity]), [['2026-11', null, 30], ['2026-12', 650, null]]);
+  assert.deepEqual([await rentIn('2026-11'), await rentIn('2026-12')], [[715.7, 'fixa'], [650, 'mes']]);
+  // Sem os meses guardados, apaga-se (e as rendas vão com o contrato).
+  for (const ym of ['2026-11', '2026-12']) await call('PUT', `/api/financas/rendas/${id}/${ym}`, fin, {});
+  assert.equal((await call('DELETE', `/api/financas/contratos/${id}`, fin)).status, 200);
+  assert.equal((await db.first('SELECT COUNT(*) AS n FROM fin_contract_rents WHERE contract_id = ?', id)).n, 0);
+});
+
 test('apagar: só o que foi criado por engano (sem valores guardados)', async () => {
   assert.match(await error('DELETE', `/api/financas/contratos/${bloco}`, fin), /já tem valores guardados \(1 mês\)/);
   assert.match(await error('DELETE', `/api/financas/comissao/${vale}`, fin), /já tem valores guardados \(1 mês\)/);
@@ -298,11 +362,11 @@ async function check(iso, e = env) {
 }
 const settings = b => call('PUT', '/api/financas/definicoes', fin, b);
 
-let serraRent; // contrato de renda variável
+let serraRent; // contrato sem renda indicada
 
 test('lembrete das rendas: sai na véspera do dia 8, a partir das 8h, uma só vez, para a contabilidade', async () => {
   await db.run(`INSERT INTO settings (key, value) VALUES ('app_url', 'https://gestao.exemplo.pt/')`);
-  serraRent = (await call('POST', '/api/financas/contratos', fin, { name: 'Serra', from_ym: '2026-01', house_ids: [serra] })).data.id; // renda variável
+  serraRent = (await call('POST', '/api/financas/contratos', fin, { name: 'Serra', from_ym: '2026-01', house_ids: [serra] })).data.id; // sem renda indicada
   let c = await check('2026-12-06T09:00:00Z');
   assert.deepEqual([c.r, c.mails.length], [{ sent: 0, failed: 0 }, 0]);
   c = await check('2026-12-07T07:59:00Z');
@@ -315,8 +379,8 @@ test('lembrete das rendas: sai na véspera do dia 8, a partir das 8h, uma só ve
   assert.deepEqual([m.key, m.to, m.subject], ['chave-de-teste', 'contabilidade@hdproperties.pt', 'Rendas de dezembro de 2026: pagar até 08/12/2026 (amanhã)']);
   assert.match(m.html, /<b>Bloco Teste<\/b><br><span[^>]*>2 casas<\/span>/);
   assert.match(m.html, /1000,00/);
-  assert.match(m.html, /<b>Serra<\/b><\/td>\s*<td[^>]*><span[^>]*>Por indicar \(renda variável\)/);
-  assert.match(m.html, /1 contrato tem renda variável, ainda por indicar neste mês/);
+  assert.match(m.html, /<b>Serra<\/b><\/td>\s*<td[^>]*><span[^>]*>Por indicar<\/span>/);
+  assert.match(m.html, /1 contrato ainda não tem a renda deste mês indicada/);
   assert.match(m.html, />Total<\/td><td[^>]*>1000,00/);
   assert.match(m.html, /href="https:\/\/gestao\.exemplo\.pt\/#financas\/rendas\/2026-12"/);
 
@@ -325,7 +389,7 @@ test('lembrete das rendas: sai na véspera do dia 8, a partir das 8h, uma só ve
     assert.deepEqual([c.r, c.mails.length], [{ sent: 0, failed: 0 }, 0], iso); // já saiu; no dia e depois, nada
   }
 
-  // Em janeiro, a renda que se indicou nesse mês para o contrato de renda variável.
+  // Em janeiro, a renda que se escreveu nesse mês para o contrato sem renda indicada.
   assert.equal((await call('PUT', `/api/financas/rendas/${serraRent}/2027-01`, fin, { rent: 850 })).status, 200);
   c = await check('2027-01-07T08:00:00Z');
   assert.equal(c.mails[0].subject, 'Rendas de janeiro de 2027: pagar até 08/01/2027 (amanhã)');
@@ -375,12 +439,15 @@ test('lembrete das rendas: um email que falha volta a ser tentado (no máximo 5 
   assert.deepEqual(log.map(l => [l.step, l.status, l.n]), [[1, 'enviado', 1], [3, 'erro', 5]]);
 });
 
-test('lembrete das rendas: no próprio dia e com outro dia de pagamento', async () => {
+test('lembrete das rendas: no próprio dia e com outro dia de pagamento; um contrato com renda 0 nesse mês não aparece', async () => {
   assert.equal((await settings({ days_before: '0', pay_day: '10', send_hour: '8' })).status, 200);
+  assert.equal((await call('PUT', `/api/financas/rendas/${serraRent}/2027-03`, fin, { rent: 0 })).status, 200);
   let c = await check('2027-03-09T08:00:00Z');
   assert.equal(c.mails.length, 0);
   c = await check('2027-03-10T08:00:00Z');
   assert.equal(c.mails[0].subject, 'Rendas de março de 2027: pagar até 10/03/2027 (hoje)');
+  assert.match(c.mails[0].html, /Bloco Teste/);
+  assert.doesNotMatch(c.mails[0].html, /Serra|Por indicar/);
   assert.match(c.mails[0].html, /pagam-se até dia 10 \(hoje\)/);
   assert.match(c.mails[0].html, /As rendas pagam-se até dia 10 de cada mês e este lembrete sai no próprio dia\./);
 });

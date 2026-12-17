@@ -4,12 +4,10 @@
 // A manutenção de cada mês não se guarda aqui: são os orçamentos pagos nesse mês das casas (tabela quotes).
 export const FIN_SCHEMA = [
   // Contrato de renda: uma casa ou um conjunto de casas com uma só renda (por exemplo, um prédio inteiro).
-  // rent: a renda mensal habitual, que aparece já preenchida em cada mês (vazia: varia de mês para mês).
-  // from_ym / to_ym: primeiro e último mês do contrato (to_ym vazio: continua).
+  // from_ym / to_ym: primeiro e último mês do contrato (to_ym vazio: continua). A renda está em fin_contract_rents.
   `CREATE TABLE IF NOT EXISTS fin_contracts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    rent REAL,
     from_ym TEXT NOT NULL,
     to_ym TEXT,
     notes TEXT,
@@ -23,7 +21,19 @@ export const FIN_SCHEMA = [
     house_id INTEGER NOT NULL UNIQUE REFERENCES houses(id),
     PRIMARY KEY (contract_id, house_id)
   )`,
-  // Valores de um contrato num mês. rent: a renda desse mês (vazia: a habitual do contrato).
+  // A renda de um contrato, que é a mesma todos os meses até mudar (por exemplo, com a atualização anual): cada linha conta a
+  // partir de from_ym até à seguinte (antes da primeira, conta a primeira). rent: a renda de cada mês (vazia: por indicar);
+  // season: os meses com outra renda todos os anos, para as rendas que mudam conforme a época (JSON: {"6": 7500.5}).
+  `CREATE TABLE IF NOT EXISTS fin_contract_rents (
+    contract_id INTEGER NOT NULL REFERENCES fin_contracts(id) ON DELETE CASCADE,
+    from_ym TEXT NOT NULL,
+    rent REAL,
+    season TEXT,
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (contract_id, from_ym)
+  )`,
+  // Valores de um contrato num mês. rent: a renda desse mês, só quando é diferente da do contrato (vazia: a do contrato).
   `CREATE TABLE IF NOT EXISTS fin_rent_months (
     contract_id INTEGER NOT NULL REFERENCES fin_contracts(id) ON DELETE CASCADE,
     ym TEXT NOT NULL,

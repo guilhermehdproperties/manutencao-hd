@@ -2,8 +2,8 @@
 // (#financas/rendas/2026-11; sem mês, o mês atual), e #financas/avisos (lembrete do pagamento das rendas, a mesma página
 // das outras áreas). Os dados de cada mês vêm de /api/financas; os botões têm o prefixo "fin-".
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural, eur, norm, parseNum } from '../core.js';
-import { addMonths } from '../dates.js';
-import { monthLabel, periodText, overlaps, rentRows, commissionRows, hdShare, rentCsv, commissionCsv } from './regras.js';
+import { addMonths, MONTHS } from '../dates.js';
+import { monthLabel, periodText, overlaps, rentRows, commissionRows, hdShare, rentCsv, commissionCsv, contractRent, seasonGroups, monthsText } from './regras.js';
 import { renderRents, renderCommission, rentResults, commissionResults, rentMatches, commissionMatches, maintenanceBox, pctText, renderSettings } from './views.js';
 
 const fin = { route: { name: 'financas-rendas' }, d: null, rows: [], q: '', settings: null };
@@ -102,8 +102,9 @@ function rentForm(r) {
   const d = fin.d, c = r.c, ym = d.ym;
   const names = new Map(d.houses.map(h => [h.id, h.name]));
   const next = nextRow(x => x.c.id, rentMatches, c.id);
-  const rentHint = c.rent === null ? 'Este contrato tem renda variável: escreva a renda deste mês.'
-    : r.rentPending ? `É a renda habitual do contrato (${eur(c.rent)}). Fica guardada para este mês quando guardar.` : `A renda habitual do contrato é ${eur(c.rent)}.`;
+  const base = contractRent(c, ym);
+  const rentHint = base.rent === null ? 'Este contrato não tem renda indicada para este mês: escreva-a aqui.'
+    : `${base.seasonal ? `Renda de ${MONTHS[Number(ym.slice(5, 7)) - 1]} (época)` : 'Renda de todos os meses'}: ${eur(base.rent)}. Só mude se este mês for diferente.`;
   const m = openModal(html`${modalHead(`${c.name} · ${monthLabel(ym)}`, r.houses.length > 1 ? `${plural(r.houses.length, 'casa', 'casas')}: ${r.houses.map(h => h.name).join(', ')}` : r.houses[0]?.name !== c.name ? r.houses[0]?.name : periodText(c))}
     <form class="modal-b" id="finRentForm" novalidate>
       <div class="form-error" hidden></div>
@@ -151,8 +152,23 @@ function rentForm(r) {
 
 /* ---------- casas com renda: contrato ---------- */
 
+// Meses de época: um campo por mês (vazio: a renda de todos os meses).
+const SEASON = MONTHS.map((name, i) => [i + 1, name[0].toUpperCase() + name.slice(1, 3)]);
+
+// "1250,40 €" ou "2044,80 € (de junho a setembro: 3650,40 €)".
+const rentText = x => {
+  const g = seasonGroups(x.season);
+  const base = x.rent === null ? 'por indicar' : eur(x.rent);
+  return g.length ? `${base} (${g.map(y => `${monthsText(y.months)}: ${eur(y.value)}`).join('; ')})` : base;
+};
+
 function contractForm(c = null) {
   const d = fin.d, today = d.today;
+  const rents = c?.rents || [];
+  const last = rents.at(-1) || null;
+  // A renda nova conta a partir do mês atual (ou do mês da última mudança, se for depois).
+  const fromDefault = last && last.from_ym > today.slice(0, 7) ? last.from_ym : today.slice(0, 7);
+  const seasonOpen = Boolean(seasonGroups(last?.season).length);
   const picked = new Set(c?.house_ids || []);
   const takenBy = new Map(d.contracts.filter(x => x.id !== c?.id).flatMap(x => x.house_ids.map(h => [h, x.name])));
   // As casas à comissão podem passar para um contrato, mas só nos meses em que não estão à comissão (vê-se ao guardar).
@@ -164,7 +180,19 @@ function contractForm(c = null) {
       <div class="form-error" hidden></div>
       <div class="form-grid">
         ${field('Nome do contrato', 'name', { value: c?.name || '', full: true, attrs: 'required maxlength="80" autocomplete="off"', placeholder: 'Ex.: nome do prédio ou da casa', hint: 'Para uma só casa, pode ser o nome da casa.' })}
-        ${moneyField('Renda mensal habitual (€)', 'rent', c?.rent, { full: true, hint: 'Aparece já preenchida em cada mês. Deixe vazio se a renda muda de mês para mês.' })}
+        ${moneyField('Renda de cada mês (€)', 'rent', last?.rent, { full: true, hint: 'A renda que se paga todos os meses.' })}
+      </div>
+      <details class="fin-seasonbox"${seasonOpen ? ' open' : ''}>
+        <summary>Meses com outra renda (época)</summary>
+        <p class="hint">Só para os contratos em que a renda muda conforme a época. Repete-se todos os anos; nos meses vazios conta a renda de cima.</p>
+        <div class="fin-season">${SEASON.map(([m, label]) => moneyField(label, `season_${m}`, last?.season?.[m] ?? null, { placeholder: '' }))}</div>
+      </details>
+      ${last ? html`<div class="form-grid">
+        ${field('A renda nova conta a partir de', 'rent_from', { options: monthOptions(today, [fromDefault, ...rents.map(x => x.from_ym)]), value: fromDefault, full: true, hint: 'Só conta se mudar a renda (por exemplo, na atualização anual). Os meses antes deste ficam com a renda que tinham.' })}
+      </div>` : ''}
+      ${rents.length > 1 ? html`<div class="fin-auto"><span class="fin-label">Mudanças da renda</span>
+        <ul>${rents.map(x => html`<li><span>Desde ${monthLabel(x.from_ym)}</span><b>${rentText(x)}</b></li>`)}</ul></div>` : ''}
+      <div class="form-grid">
         ${periodFields(c, today)}
       </div>
       <div class="rh-pickhead"><span class="rh-picklabel">Casas do contrato</span><span class="rh-picklabel" id="finPicked"></span></div>
@@ -189,7 +217,13 @@ function contractForm(c = null) {
   const btn = m.querySelector('#finContractSave');
   async function save() {
     try {
-      const body = readForm(form, ['rent']);
+      const body = readForm(form, ['rent', ...SEASON.map(([m]) => `season_${m}`)]);
+      body.season = {};
+      for (const [m, label] of SEASON) {
+        if (body[`season_${m}`] !== null && body[`season_${m}`] !== undefined) body.season[m] = body[`season_${m}`];
+        delete body[`season_${m}`];
+        if (body.season[m] < 0) throw new Error(`Valor inválido em ${label}.`);
+      }
       delete body.house;
       body.house_ids = [...form.querySelectorAll('[name=house]:checked')].map(i => Number(i.value));
       if (!body.name) throw new Error('Escreva o nome do contrato.');

@@ -1257,7 +1257,7 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-month{min-width:150px;text-align:center;font-weight:600;font-size:15px}
 .fin-month::first-letter{text-transform:uppercase}
 .fin-neg{color:var(--crit-ink)}
-.fin-soft{color:var(--muted)}
+.fin-tag{margin-left:4px;padding:0 6px;font-size:10.5px;font-weight:600;vertical-align:1px}
 .fin-tools{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .fin-table tbody tr.fin-row{cursor:pointer}
 .fin-table tbody tr.fin-row:hover > *{background:var(--sand)}
@@ -1285,11 +1285,17 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-extra input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-wash)}
 .fin-add{justify-self:start}
 .fin-picksearch{max-width:none}
+.fin-seasonbox{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.fin-seasonbox summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink-2)}
+.fin-seasonbox .hint{display:block;margin:6px 0 10px;font-size:12px;color:var(--muted)}
+.fin-season{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.fin-season .field input{padding:0 8px}
 .fin-danger{color:var(--crit-ink)}
 @media (max-width:860px){
   .fin-tools{margin-left:0}
   .fin-month{min-width:0}
   .fin-extra{grid-template-columns:minmax(0,1fr) 96px auto}
+  .fin-season{grid-template-columns:repeat(3,minmax(0,1fr))}
   /* No telemóvel, os totais ficam compactos: dois lado a lado e o principal por baixo, a toda a largura. */
   .fin-kpis{grid-template-columns:1fr 1fr;gap:8px}
   .fin-kpis .kpi{padding:10px 12px}
