@@ -4,8 +4,10 @@
 // #verificacoes e #verificacoes/extintor. Os botões têm o prefixo "a-".
 import { api, toast, confirmDialog, busy, closeModal, showFormError, plural } from '../core.js';
 import { store, loadStore, rebuild, patchChecks } from './store.js';
-import { ITEM, STATUS, buildHouses, itemProgress, toMarkOk } from './regras.js';
-import { renderItems, renderItemPage, filterIds, itemList, statusChips, bulkBar, progressBar, progressText, emptyItemFilter, openMarkModal, openNoteModal } from './marcar.js';
+import { ITEM, STATUS, PLATE_ITEM, PLATES, plateText, buildHouses, itemProgress, toMarkOk } from './regras.js';
+import {
+  renderItems, renderItemPage, filterIds, itemList, statusChips, plateOptions, bulkBar, progressBar, progressText, emptyItemFilter, openMarkModal, openNoteModal, openPlateModal,
+} from './marcar.js';
 import {
   renderDashboard, renderHousesPage, houseResults, stateChips, filtersToggle, housesCsv, emptyHousesFilter, renderRecord, allOkQuestion, allOkDone,
 } from './views.js';
@@ -130,6 +132,7 @@ function redrawItem() {
   put('vSub', progressText(n));
   put('vBar', progressBar(n));
   put('vChips', statusChips(c));
+  if (c.item === PLATE_ITEM) put('vPlate', plateOptions(c));
   put('vList', itemList(c));
   drawBulk(c);
 }
@@ -177,6 +180,14 @@ function houseOf(hid) {
   return list?.find(h => h?.id === hid) || { id: hid, name: '' };
 }
 
+// Tamanho da placa AL novo de algumas casas, nos dados que estiverem carregados (antes de patchLoaded, que refaz as listas).
+function patchHouses(list = []) {
+  const lists = [store.data?.houses, lod.team?.houses, [hooks.house?.(), lod.record?.house]];
+  for (const { id: hid, al_plate } of list) {
+    for (const l of lists) for (const h of l || []) if (h?.id === hid) h.al_plate = al_plate;
+  }
+}
+
 // Junta as verificações gravadas aos dados que estiverem carregados, sem os pedir outra vez.
 function patchLoaded(rows) {
   if (store.data) { patchChecks(store.data.checks, rows); rebuild(); }
@@ -186,6 +197,7 @@ function patchLoaded(rows) {
 
 async function saveMarks(b) {
   const r = await api('/verificacoes', { method: 'PUT', body: b });
+  patchHouses(r.houses);
   patchLoaded(r.rows);
   return r;
 }
@@ -214,6 +226,23 @@ function noteFor(houses, it, note, sub, focus) {
         closeModal();
         if (houses.length > 1) lod.sel.clear();
         toast(houses.length > 1 ? `Nota ${text ? 'guardada' : 'apagada'} em ${plural(r.changed, 'casa', 'casas')}.` : text ? 'Nota guardada.' : 'Nota apagada.');
+        await afterSave(focus);
+      });
+    } catch (err) { showFormError(err.message); }
+  });
+}
+
+// Tamanho da placa AL numa casa ou em várias, com a janela do tamanho.
+function plateFor(houses, current, sub, focus) {
+  openPlateModal(sub, current, async (plate, btn) => {
+    try {
+      await busy(btn, async () => {
+        const r = await saveMarks({ item: PLATE_ITEM, houses, plate });
+        closeModal();
+        if (houses.length > 1) lod.sel.clear();
+        toast(houses.length > 1
+          ? (r.changed ? `${plateText(plate)} em ${plural(r.changed, 'casa', 'casas')}.` : 'Nada mudou: já estava assim.')
+          : `Guardado: ${plateText(plate).toLowerCase()}.`);
         await afterSave(focus);
       });
     } catch (err) { showFormError(err.message); }
@@ -250,13 +279,23 @@ export const lodgingActions = {
     const hid = Number(el.dataset.house), it = ITEM[el.dataset.item];
     noteFor([hid], it, findCheck(hid, it.key)?.note || '', houseOf(hid).name, `[data-action="a-note"][data-house="${hid}"][data-item="${it.key}"]`);
   },
-  // Quadro das casas: estado e nota de um item numa casa.
+  // Tamanho da placa AL de uma casa (página da Placa AL, ficha e casa da manutenção).
+  'a-plate': el => {
+    const h = houseOf(Number(el.dataset.house));
+    plateFor([h.id], PLATES[h.al_plate] ? h.al_plate : null, h.name, `[data-action="a-plate"][data-house="${h.id}"]`);
+  },
+  'a-bulk-plate': () => {
+    const ids = [...lod.sel];
+    if (lod.item !== PLATE_ITEM || !ids.length) return;
+    plateFor(ids, undefined, `Em ${plural(ids.length, 'casa escolhida', 'casas escolhidas')}.`);
+  },
+  // Quadro das casas: estado e nota de um item numa casa (na Placa AL, também o tamanho da placa).
   'a-cell': el => {
     const hid = Number(el.dataset.house), it = ITEM[el.dataset.item];
     openMarkModal(houseOf(hid), it, findCheck(hid, it.key), async (v, btn) => {
       try {
         await busy(btn, async () => {
-          await saveMarks({ item: it.key, houses: [hid], status: v.status, note: v.note });
+          await saveMarks({ item: it.key, houses: [hid], status: v.status, note: v.note, ...('plate' in v ? { plate: v.plate } : {}) });
           closeModal();
           await afterSave(`[data-action="a-cell"][data-house="${hid}"][data-item="${it.key}"]`);
         });
@@ -344,6 +383,7 @@ export function lodgingChange(e) {
   if (t.matches('[data-pick-all]')) { pickAll(t.checked); return true; }
   if (t.id === 'vItem') { location.hash = t.value === 'seguro' ? 'alojamentos/seguros' : `${itemContext().base}/${t.value}`; return true; }
   if (t.id === 'vZone') { lod.itemFilter.zone = t.value; refilter(); return true; }
+  if (t.id === 'vPlate') { lod.itemFilter.plate = t.value; refilter(); return true; }
   if (HOUSE_SELECTS[t.id]) { lod.housesFilter[HOUSE_SELECTS[t.id]] = t.value; redrawHouses(); return true; }
   return false;
 }

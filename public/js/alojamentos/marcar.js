@@ -1,9 +1,9 @@
 // Alojamentos: marcar os itens das casas. Lista dos itens com o progresso, página de um item (várias casas, com
 // filtros e escolha de várias de uma vez), linhas da ficha de uma casa e janelas da marca e da nota.
 // Usado na área Conformidade e seguros e nas Verificações da manutenção (quem só tem a manutenção).
-import { html, raw, icon, norm, highlight, openModal, modalHead, field } from '../core.js';
+import { html, raw, icon, norm, highlight, openModal, modalHead, field, showFormError } from '../core.js';
 import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
-import { ITEMS, ITEM, GROUPS, STATUS, itemProgress, itemsFor, problemText } from './regras.js';
+import { ITEMS, ITEM, GROUPS, STATUS, PLATE_ITEM, PLATES, plateText, itemProgress, itemsFor, problemText } from './regras.js';
 
 /* ---------- progresso ---------- */
 
@@ -49,7 +49,8 @@ function itemCard(c, it) {
 
 /* ---------- página de um item ---------- */
 
-export const emptyItemFilter = () => ({ q: '', zone: '', status: 'todas' });
+// plate: tamanho da placa (só na página da Placa AL): pequena, grande ou «none» (por indicar).
+export const emptyItemFilter = () => ({ q: '', zone: '', status: 'todas', plate: '' });
 const STATUS_FILTERS = [['todas', 'Todas'], ['none', 'Por verificar'], ['ok', 'OK'], ['falta', 'Em falta'], ['corrigir', 'A corrigir'], ['na', 'N/A']];
 
 // Casas que o filtro mostra, por ordem alfabética.
@@ -59,6 +60,7 @@ export function filterIds(rows, key, f) {
   return rows.filter(r => {
     const ch = r.checks.get(key);
     return (f.status === 'todas' || (ch?.status || 'none') === f.status)
+      && (key !== PLATE_ITEM || !f.plate || (PLATES[r.h.al_plate] ? r.h.al_plate : 'none') === f.plate)
       && (!f.zone || (f.zone === NO_ZONE ? !cleanZone(r.h.zone) : norm(cleanZone(r.h.zone)) === zone))
       && (!q || norm(`${r.h.name} ${r.h.zone || ''} ${r.h.al_number || ''} ${ch?.note || ''}`).includes(q));
   }).sort((a, b) => compareText(a.h.name, b.h.name)).map(r => r.h.id);
@@ -75,6 +77,9 @@ export function marks(it, h, ch) {
 
 const noteLine = (note, q = '') => (note ? html`<span class="v-note">${icon('message', 'ico xs')}<span>${highlight(note, q)}</span></span>` : '');
 
+// Tamanho da placa AL de uma casa: botão que abre a escolha (página da Placa AL).
+const plateButton = h => html`<button class="v-plate${PLATES[h.al_plate] ? '' : ' none'}" type="button" data-action="a-plate" data-house="${h.id}" aria-label="${plateText(h.al_plate)}: ${h.name}. Escolher o tamanho" title="Escolher o tamanho da placa">${plateText(h.al_plate)}${icon('pencil', 'ico xs')}</button>`;
+
 function itemRow(c, it, r) {
   const ch = r.checks.get(it.key);
   const picked = c.sel.has(r.h.id);
@@ -84,6 +89,7 @@ function itemRow(c, it, r) {
     <div class="v-main">
       <a class="v-t" href="${c.full ? `#alojamentos/casa-${r.h.id}` : `#casa-${r.h.id}`}">${highlight(r.h.name, c.f.q)}</a>
       ${sub ? html`<span class="v-s">${highlight(sub, c.f.q)}</span>` : ''}
+      ${it.key === PLATE_ITEM ? plateButton(r.h) : ''}
       ${noteLine(ch?.note, c.f.q)}
     </div>
     ${marks(it, r.h, ch)}
@@ -121,8 +127,17 @@ export function bulkBar(c) {
       ${it.manual.map(k => html`<button class="btn btn-sm bb-b vm-${k}" type="button" data-action="a-bulk" data-status="${k}">${STATUS[k].label}</button>`)}
       <button class="btn btn-sm btn-ghost" type="button" data-action="a-bulk" data-status="">Por verificar</button>
       <button class="btn btn-sm btn-ghost" type="button" data-action="a-bulk-note">${icon('message', 'ico sm')}Nota</button>
+      ${it.key === PLATE_ITEM ? html`<button class="btn btn-sm btn-ghost" type="button" data-action="a-bulk-plate">Tamanho</button>` : ''}
     </div>
   </div>`;
+}
+
+// Filtro do tamanho da placa (página da Placa AL), com o número de casas de cada tamanho.
+export function plateOptions(c) {
+  const n = { pequena: 0, grande: 0, none: 0 };
+  for (const r of c.rows) n[PLATES[r.h.al_plate] ? r.h.al_plate : 'none']++;
+  return html`<option value="">Todos os tamanhos</option>
+    ${[...Object.keys(PLATES), 'none'].map(k => html`<option value="${k}"${c.f.plate === k ? raw(' selected') : ''}>${plateText(k === 'none' ? null : k)} (${n[k]})</option>`)}`;
 }
 
 // c: { item, rows, full, base, f, sel, ids }
@@ -147,6 +162,7 @@ export function renderItemPage(c) {
     ${zones.length ? html`<select class="inline" id="vZone" aria-label="Zona"><option value="">Todas as zonas</option>
       ${zones.map(z => html`<option value="${z.zone}"${c.f.zone === z.zone ? raw(' selected') : ''}>${z.zone} (${z.n})</option>`)}
       ${noZone ? html`<option value="${NO_ZONE}"${c.f.zone === NO_ZONE ? raw(' selected') : ''}>Sem zona (${noZone})</option>` : ''}</select>` : ''}
+    ${it.key === PLATE_ITEM ? html`<select class="inline" id="vPlate" aria-label="Tamanho da placa">${plateOptions(c)}</select>` : ''}
   </div>
   <div class="chips v-chips" id="vChips" role="group" aria-label="Mostrar">${statusChips(c)}</div>
   <section class="card v-card" id="vList">${itemList(c)}</section>
@@ -157,9 +173,14 @@ export function renderItemPage(c) {
 
 // Linha de um item numa casa, com os botões. Em falta ou a corrigir: atalho para criar uma tarefa.
 // sub: texto por baixo do nome (por exemplo, o número de registo); extra: botão a mais ao lado do atalho.
+// Na Placa AL, o tamanho da placa (por baixo do nome) e o botão para o escolher.
 export function checkRow(h, it, ch, { task = true, sub = '', extra = '' } = {}) {
   const st = ch?.status || null;
   const problem = st === 'falta' || st === 'corrigir';
+  if (it.key === PLATE_ITEM) {
+    sub = plateText(h.al_plate);
+    extra = html`${extra}<button class="link c-task" type="button" data-action="a-plate" data-house="${h.id}">${icon('pencil', 'ico xs')}${PLATES[h.al_plate] ? 'Mudar o tamanho' : 'Escolher o tamanho'}</button>`;
+  }
   const acts = html`${problem && task ? html`<button class="link c-task" type="button" data-action="new-task" data-house="${h.id}" data-title="${problemText({ key: it.key, status: st })}">${icon('plus', 'ico xs')}Criar tarefa</button>` : ''}${extra}`;
   return html`<div class="crow">
     <div class="c-main">
@@ -178,9 +199,17 @@ export function checkRows(h, checks, keys, opts) {
 
 /* ---------- janelas ---------- */
 
-// Marca e nota de um item numa casa (quadro das casas).
+// Escolha do tamanho da placa AL (na janela da marca e na do tamanho). `current` undefined: nenhum escolhido.
+const plateChoice = current => html`<fieldset class="choice mark-choice"><legend>Tamanho da placa</legend>
+  ${[...Object.keys(PLATES), ''].map(k => html`<label><input type="radio" name="plate" value="${k}"${current !== undefined && (PLATES[current] ? current : '') === k ? raw(' checked') : ''}>
+    <span>${k ? PLATES[k] : 'Por indicar'}</span></label>`)}
+</fieldset>`;
+const pickedPlate = m => m.querySelector('input[name=plate]:checked')?.value || null;
+
+// Marca e nota de um item numa casa (quadro das casas). Na Placa AL, também o tamanho da placa.
 export function openMarkModal(h, it, ch, save) {
   const st = ch?.status || '';
+  const plate = it.key === PLATE_ITEM;
   const m = openModal(html`${modalHead(it.label, h.name)}
     <form class="modal-b" id="markForm" novalidate>
       <div class="form-error" hidden></div>
@@ -188,6 +217,7 @@ export function openMarkModal(h, it, ch, save) {
         ${[...it.manual, ''].map(k => html`<label><input type="radio" name="status" value="${k}"${st === k ? raw(' checked') : ''}>
           <span class="st ${k ? STATUS[k].cls : 'none'}">${k ? STATUS[k].label : 'Por verificar'}</span></label>`)}
       </fieldset>
+      ${plate ? plateChoice(h.al_plate ?? null) : ''}
       ${field('Nota', 'note', { type: 'textarea', value: ch?.note || '', full: true, attrs: 'maxlength="300"', placeholder: 'Ex.: Pedi ao proprietário; falta o sinal na cozinha…' })}
     </form>
     <div class="modal-f">
@@ -195,7 +225,30 @@ export function openMarkModal(h, it, ch, save) {
       <button class="btn btn-primary" type="button" id="markSave">${icon('check', 'ico sm')}Guardar</button>
     </div>`, { submit: () => go(), focus: false });
   const btn = m.querySelector('#markSave');
-  const go = () => save({ status: m.querySelector('input[name=status]:checked')?.value || null, note: m.querySelector('#f-note').value.trim() }, btn);
+  // O tamanho só vai se mudou (não se apaga o que outra pessoa escolheu entretanto).
+  const go = () => save({
+    status: m.querySelector('input[name=status]:checked')?.value || null, note: m.querySelector('#f-note').value.trim(),
+    ...(plate && pickedPlate(m) !== (h.al_plate ?? null) ? { plate: pickedPlate(m) } : {}),
+  }, btn);
+  btn.addEventListener('click', go);
+}
+
+// Tamanho da placa AL, numa casa ou em várias (`current`: o tamanho que a casa tem; nas várias, undefined: nada escolhido).
+export function openPlateModal(sub, current, save) {
+  const m = openModal(html`${modalHead('Tamanho da placa AL', sub)}
+    <form class="modal-b" id="plateForm" novalidate>
+      <div class="form-error" hidden></div>
+      ${plateChoice(current)}
+    </form>
+    <div class="modal-f">
+      <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+      <button class="btn btn-primary" type="button" id="plateSave">${icon('check', 'ico sm')}Guardar</button>
+    </div>`, { submit: () => go(), focus: false });
+  const btn = m.querySelector('#plateSave');
+  const go = () => {
+    if (!m.querySelector('input[name=plate]:checked')) { showFormError('Escolha o tamanho da placa.'); return; }
+    save(pickedPlate(m), btn);
+  };
   btn.addEventListener('click', go);
 }
 

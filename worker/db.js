@@ -165,7 +165,8 @@ const columnsOf = async (D, table) => (await D.prepare(`PRAGMA table_info(${tabl
 
 // Colunas acrescentadas depois da primeira versão (acesso total e acesso aos alojamentos, que deram lugar aos acessos por área,
 // zonas das casas, pipeline dos orçamentos, fornecedores, faturas, tarefas ligadas, número de registo AL e notas do alojamento
-// (al_notes, que passam para as notas da casa: ver migrateAfter), estado, hora e local das consultas de medicina do trabalho).
+// (al_notes, que passam para as notas da casa: ver migrateAfter), tamanho da placa AL (al_plate: pequena, grande ou vazio),
+// estado, hora e local das consultas de medicina do trabalho).
 // Só se acrescenta; nada é apagado.
 // Os estados antigos dos orçamentos passam para as fases novas.
 const ADDED = {
@@ -173,7 +174,7 @@ const ADDED = {
     full_access: 'INTEGER NOT NULL DEFAULT 0', lodging_access: 'INTEGER NOT NULL DEFAULT 0',
     areas: "TEXT NOT NULL DEFAULT ''", people_admin: 'INTEGER NOT NULL DEFAULT 0',
   },
-  houses: { zone: 'TEXT', al_number: 'TEXT', al_notes: 'TEXT' },
+  houses: { zone: 'TEXT', al_number: 'TEXT', al_notes: 'TEXT', al_plate: 'TEXT' },
   quotes: { supplier_id: 'INTEGER REFERENCES suppliers(id)', group_id: 'INTEGER', final_amount: 'REAL', paid_at: 'TEXT', stage_at: 'TEXT' },
   files: { kind: "TEXT NOT NULL DEFAULT 'orcamento'" },
   tasks: { quote_id: 'INTEGER REFERENCES quotes(id) ON DELETE SET NULL' },

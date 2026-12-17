@@ -49,6 +49,12 @@ export const TEAM_ITEMS = ITEMS.filter(it => it.group === 'casa').map(it => it.k
 export const itemsFor = full => (full ? ITEMS : ITEMS.filter(it => it.group === 'casa'));
 export const canMark = (full, key) => Boolean(ITEM[key]) && (full || ITEM[key].group === 'casa');
 
+// Tamanho da placa AL de cada casa (coluna `al_plate` da casa: pequena ou grande; vazio = por indicar). É um dado da
+// casa: escolhe-se na janela da casa e ao verificar a Placa AL (a equipa também). Não conta para o estado da casa.
+export const PLATE_ITEM = 'placa_al';
+export const PLATES = { pequena: 'Pequena', grande: 'Grande' };
+export const plateText = v => (PLATES[v] ? `Placa ${PLATES[v].toLowerCase()}` : 'Tamanho por indicar');
+
 // «Tudo OK» numa casa: os itens que se marcam OK (o seguro não, porque vem das apólices). Passam a OK os que estão
 // por verificar, em falta ou a corrigir; os que estão OK ou «não se aplica» ficam como estão. `checks`: Map item → { status }.
 export const ALL_OK_ITEMS = ITEMS.filter(it => it.manual.includes('ok')).map(it => it.key);

@@ -137,7 +137,7 @@ test('arquivar e voltar a usar: fica no histórico, e a casa continua na lista',
   // Arquivada continua na lista (em «Arquivadas»), com o que já tinha.
   await edit(sol, admin, { active: false });
   assert.deepEqual((await list(equipa)).find(h => h.id === sol), {
-    id: sol, name: 'Vila Sol', zone: 'Vilamoura', address: null, notes: null, al_number: null, active: 0, open_tasks: 0, quotes: 0, open_quotes: 0,
+    id: sol, name: 'Vila Sol', zone: 'Vilamoura', address: null, notes: null, al_number: null, al_plate: null, active: 0, open_tasks: 0, quotes: 0, open_quotes: 0,
   });
   await edit(sol, admin, { active: true });
 

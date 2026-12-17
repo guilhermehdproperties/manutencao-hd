@@ -7,6 +7,7 @@ import { STAGES } from './stages.js';
 import { doneWhen, COLOR_NAMES } from './views.js';
 import { sortHouses, zonesOf } from './houses.js';
 import { AREAS, editsHouses } from './areas.js';
+import { PLATES } from './alojamentos/regras.js';
 
 /* ---------- casa dentro dos formulários ---------- */
 
@@ -226,7 +227,7 @@ export function wireZonePicks(m) {
 }
 
 /**
- * Janela de uma casa, a mesma em todas as áreas: nome, zona, morada, número de registo AL e notas.
+ * Janela de uma casa, a mesma em todas as áreas: nome, zona, morada, número de registo AL, tamanho da placa AL e notas.
  * `houses`: as casas que a página tem (para as zonas que já existem); `focus`: o campo a mostrar primeiro;
  * `archive`: com o botão Arquivar ou Reativar (só na página Alojamentos). Depois de guardar: after({ houseId, created }).
  */
@@ -238,6 +239,7 @@ export function openHouseForm(house, after, { houses = [], focus = '', archive =
       ${zoneField(houses, house?.zone)}
       ${field('Morada (opcional)', 'address', { value: house?.address, attrs: 'maxlength="200"' })}
       ${field('Número de registo AL (opcional)', 'al_number', { value: house?.al_number || '', attrs: 'maxlength="40" autocomplete="off"', placeholder: 'Ex.: 12345/AL', hint: '«12345» ou «12345 AL» ficam «12345/AL».' })}
+      ${field('Placa AL (opcional)', 'al_plate', { value: PLATES[house?.al_plate] ? house.al_plate : '', options: [['', 'Tamanho por indicar'], ...Object.entries(PLATES).map(([k, l]) => [k, `Placa ${l.toLowerCase()}`])], hint: 'O tamanho da placa identificativa do alojamento local.' })}
       ${field('Notas (opcional)', 'notes', { type: 'textarea', value: house?.notes || '', attrs: 'maxlength="2000"', placeholder: 'Ex.: licença em nome do proprietário, onde fica a chave, contactos…' })}
     </form>
     <div class="modal-f">
@@ -256,6 +258,8 @@ export function openHouseForm(house, after, { houses = [], focus = '', archive =
     try {
       const d = readForm(m.querySelector('#houseForm'));
       if (!d.name) throw new Error('Escreva o nome da casa.');
+      // O tamanho da placa só vai se mudou: também se escolhe nas verificações (a equipa também), talvez entretanto.
+      if (house && d.al_plate === (PLATES[house.al_plate] ? house.al_plate : '')) delete d.al_plate;
       await busy(btn, async () => {
         const r = house ? await api(`/houses/${house.id}`, { method: 'PUT', body: d }) : await api('/houses', { method: 'POST', body: d });
         closeModal();

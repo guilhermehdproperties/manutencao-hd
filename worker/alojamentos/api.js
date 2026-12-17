@@ -6,7 +6,7 @@ import { json, body, bad, notFound, forbidden } from '../http.js';
 import { hasArea, mustArea, hasMaintenance } from '../roles.js';
 import { str, oneOf, id } from '../validate.js';
 import { todayLisbon } from '../../public/js/dates.js';
-import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, canMark } from '../../public/js/alojamentos/regras.js';
+import { ITEM, TEAM_ITEMS, ALL_OK_ITEMS, PLATE_ITEM, PLATES, canMark } from '../../public/js/alojamentos/regras.js';
 import { OPEN_STAGES } from '../../public/js/stages.js';
 import { insuranceSettings, publicInsuranceSettings } from '../seguros/avisos.js';
 import { setSetting } from '../settings.js';
@@ -36,7 +36,7 @@ const logRows = (db, rows) => insertMany(db, 'INSERT INTO house_check_log (house
 export const houseCreatedLog = (db, hid, name, userId) => logRows(db, [[hid, null, 'criada', null, name, userId, crypto.randomUUID()]]);
 // Dados da casa que ficam no histórico quando mudam. As notas antigas do alojamento (coluna al_notes, sempre vazia em
 // produção) juntaram-se às notas da casa; as linhas «notas» do histórico são agora as da casa.
-const HOUSE_LOG = { name: 'nome', zone: 'zona', address: 'morada', al_number: 'numero', notes: 'notas' };
+const HOUSE_LOG = { name: 'nome', zone: 'zona', address: 'morada', al_number: 'numero', al_plate: 'placa', notes: 'notas' };
 // O que mudou nos dados de uma casa, numa só ação do histórico; arquivar e voltar a usar também lá ficam.
 export function houseEditLogs(db, h, row, userId) {
   const batch = crypto.randomUUID();
@@ -49,9 +49,11 @@ const upsertChecks = (db, rows) => insertMany(db, 'INSERT INTO house_checks (hou
   ' ON CONFLICT(house_id, item) DO UPDATE SET status = excluded.status, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at', rows, 6);
 
 /**
- * Marca um item em várias casas de uma vez: { item, houses: [ids], status?, note? }.
- * status: ok, falta, corrigir, na ou vazio (por verificar); note: texto ou vazio. O que não vier fica como estava.
- * Só se grava (e só fica no histórico) o que muda. Devolve as linhas novas, para a página se atualizar sem recarregar.
+ * Marca um item em várias casas de uma vez: { item, houses: [ids], status?, note?, plate? }.
+ * status: ok, falta, corrigir, na ou vazio (por verificar); note: texto ou vazio; plate (só na Placa AL): o tamanho da
+ * placa da casa, pequena, grande ou vazio (por indicar). O que não vier fica como estava.
+ * Só se grava (e só fica no histórico) o que muda. Devolve as linhas novas e as casas com o tamanho novo, para a página
+ * se atualizar sem recarregar.
  */
 export async function saveChecks(db, user, b) {
   const item = ITEM[b?.item];
@@ -60,35 +62,49 @@ export async function saveChecks(db, user, b) {
   const ids = [...new Set((Array.isArray(b.houses) ? b.houses : []).map(id))];
   if (!ids.length) throw bad('Escolha pelo menos uma casa.');
   if (ids.length > MAX_HOUSES) throw bad(`Escolha no máximo ${MAX_HOUSES} casas de cada vez.`);
-  const setStatus = 'status' in b, setNote = 'note' in b;
-  if (!setStatus && !setNote) throw bad('Pedido inválido.');
+  const setStatus = 'status' in b, setNote = 'note' in b, setPlate = 'plate' in b;
+  if ((!setStatus && !setNote && !setPlate) || (setPlate && item.key !== PLATE_ITEM)) throw bad('Pedido inválido.');
   const status = setStatus ? oneOf(b.status, item.manual, null, 'estado') : undefined;
   const note = setNote ? str(b.note, NOTE_MAX) : undefined;
+  const plate = setPlate ? oneOf(b.plate, PLATES, null, 'tamanho da placa') : undefined;
 
-  const active = new Set((await allIn(db, 'SELECT id FROM houses WHERE active = 1 AND id IN', ids)).map(r => r.id));
+  const active = new Map((await allIn(db, 'SELECT id, al_plate FROM houses WHERE active = 1 AND id IN', ids)).map(r => [r.id, r]));
   if (ids.some(h => !active.has(h))) throw bad('Uma das casas foi arquivada ou apagada entretanto. Atualize a página.');
-  const before = new Map((await allIn(db, 'SELECT house_id, status, note FROM house_checks WHERE item = ? AND house_id IN', ids, [item.key])).map(r => [r.house_id, r]));
+  const before = setStatus || setNote
+    ? new Map((await allIn(db, 'SELECT house_id, status, note FROM house_checks WHERE item = ? AND house_id IN', ids, [item.key])).map(r => [r.house_id, r]))
+    : new Map();
 
   const at = stamp(), batch = crypto.randomUUID();
-  const keep = [], drop = [], logs = [], rows = [];
+  const keep = [], drop = [], logs = [], rows = [], plates = [];
   for (const h of ids) {
     const old = before.get(h) || { status: null, note: null };
     const next = { status: setStatus ? status : old.status, note: setNote ? note : old.note };
-    if (next.status === old.status && next.note === old.note) continue;
-    // Sem estado nem nota, a linha deixa de ser precisa (a casa fica por verificar).
-    if (next.status === null && next.note === null) drop.push(h); else keep.push([h, item.key, next.status, next.note, user.id, at]);
-    if (next.status !== old.status) logs.push([h, item.key, 'estado', old.status, next.status, user.id, batch]);
-    if (next.note !== old.note) logs.push([h, item.key, 'nota', old.note, next.note, user.id, batch]);
-    rows.push({ house_id: h, item: item.key, status: next.status, note: next.note, updated_by: user.id, updated_at: at });
+    if (next.status !== old.status || next.note !== old.note) {
+      // Sem estado nem nota, a linha deixa de ser precisa (a casa fica por verificar).
+      if (next.status === null && next.note === null) drop.push(h); else keep.push([h, item.key, next.status, next.note, user.id, at]);
+      if (next.status !== old.status) logs.push([h, item.key, 'estado', old.status, next.status, user.id, batch]);
+      if (next.note !== old.note) logs.push([h, item.key, 'nota', old.note, next.note, user.id, batch]);
+      rows.push({ house_id: h, item: item.key, status: next.status, note: next.note, updated_by: user.id, updated_at: at });
+    }
+    const oldPlate = active.get(h).al_plate ?? null;
+    if (setPlate && plate !== oldPlate) {
+      plates.push(h);
+      logs.push([h, item.key, 'placa', oldPlate, plate, user.id, batch]);
+    }
   }
-  if (rows.length) {
+  if (rows.length || plates.length) {
     await db.batch([
       ...upsertChecks(db, keep),
       ...parts(drop, 90).map(part => db.stmt(`DELETE FROM house_checks WHERE item = ? AND house_id IN (${marks(part.length)})`, [item.key, ...part])),
+      ...parts(plates, 90).map(part => db.stmt(`UPDATE houses SET al_plate = ? WHERE id IN (${marks(part.length)})`, [plate, ...part])),
       ...logRows(db, logs),
     ]);
   }
-  return { changed: rows.length, rows };
+  return {
+    changed: new Set([...rows.map(r => r.house_id), ...plates]).size,
+    rows,
+    houses: plates.map(h => ({ id: h, al_plate: plate })),
+  };
 }
 
 /**
@@ -138,7 +154,7 @@ export function registerLodging(api) {
   api.get('/api/alojamentos', async ({ db, env, ctx, url, user }) => {
     mustArea(user, 'conformidade');
     const [houses, checks, policies, renewals, recent, users, s] = await Promise.all([
-      db.all('SELECT id, name, zone, address, notes, active, al_number FROM houses'),
+      db.all('SELECT id, name, zone, address, notes, active, al_number, al_plate FROM houses'),
       db.all('SELECT house_id, item, status, note FROM house_checks'),
       db.all('SELECT p.*, (SELECT COUNT(*) FROM insurance_files f WHERE f.policy_id = p.id) AS files FROM insurance_policies p'),
       db.all('SELECT id, policy_id, start_date, end_date, premium, payer FROM insurance_renewals'),
@@ -175,10 +191,10 @@ export function registerLodging(api) {
     return json(await markAllOk(db, user, params.id, await body(req)));
   });
 
-  // Verificações para a equipa e a administração da manutenção: casas em uso e o que está na casa.
+  // Verificações para a equipa e a administração da manutenção: casas em uso (com o tamanho da placa AL) e o que está na casa.
   api.get('/api/verificacoes', async ({ db }) => {
     const [houses, checks] = await Promise.all([
-      db.all('SELECT id, name, zone, address, active FROM houses WHERE active = 1'),
+      db.all('SELECT id, name, zone, address, al_plate, active FROM houses WHERE active = 1'),
       db.all(`SELECT house_id, item, status, note FROM house_checks WHERE item IN (${marks(TEAM_ITEMS.length)})`, ...TEAM_ITEMS),
     ]);
     return json({ today: todayLisbon(), houses, checks });

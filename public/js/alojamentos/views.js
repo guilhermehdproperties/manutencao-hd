@@ -4,8 +4,8 @@ import { cleanZone, compareText, zonesOf, NO_ZONE } from '../houses.js';
 import { diffDays, todayLisbon } from '../dates.js';
 import { policyName, insurerName, PAYERS, STATES as POLICY_STATES, policyState, replacedIds, insurersOf, insurerKey, cleanInsurer } from '../seguros/regras.js';
 import {
-  ITEMS, ITEM, GROUPS, STATUS, INSURANCE, HOUSE_STATES, STATE_ORDER, TEAM_ITEMS, itemProgress, problemText, repeatedNumbers,
-  insuranceOf, houseState, checksByHouse, toMarkOk,
+  ITEMS, ITEM, GROUPS, STATUS, INSURANCE, HOUSE_STATES, STATE_ORDER, TEAM_ITEMS, PLATE_ITEM, PLATES, plateText, itemProgress, problemText,
+  repeatedNumbers, insuranceOf, houseState, checksByHouse, toMarkOk,
 } from './regras.js';
 import { progressBar, checkRows, checkRow, marks } from './marcar.js';
 
@@ -72,6 +72,7 @@ export function whenText(s, today = todayLisbon()) {
 }
 
 const statusLabel = s => (s ? STATUS[s]?.label || s : 'por verificar');
+const plateLabel = v => PLATES[v] || 'por indicar';
 
 /* ---------- painel ---------- */
 
@@ -86,6 +87,7 @@ function changeText(r, names, houses) {
   if (!r.item && !r.item_max) return html`<b>${who}</b> alterou os dados da casa · ${where}`;
   if (it && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === r.to_value_max) return html`<b>${who}</b> marcou ${it.label}: ${statusLabel(r.to_value)} · ${where}`;
   if (it && r.kind === 'nota' && r.kind_max === 'nota') return html`<b>${who}</b> escreveu uma nota em ${it.label} · ${where}`;
+  if (it && r.kind === 'placa' && r.kind_max === 'placa' && r.to_value === r.to_value_max) return html`<b>${who}</b> marcou o tamanho da placa AL: ${plateLabel(r.to_value)} · ${where}`;
   // Vários itens a OK de uma vez numa casa: o botão «Tudo OK».
   if (!it && r.houses === 1 && r.kind === 'estado' && r.kind_max === 'estado' && r.to_value === 'ok' && r.to_value_max === 'ok') return html`<b>${who}</b> marcou tudo OK · ${where}`;
   return html`<b>${who}</b> alterou ${it ? it.label : 'a verificação'} · ${where}`;
@@ -234,7 +236,7 @@ const SYMBOL = { ok: '✓', falta: '✕', corrigir: '!', na: '–' };
 
 function cell(r, k) {
   const ch = r.checks.get(k), st = ch?.status || null;
-  const label = `${ITEM[k].label}: ${st ? STATUS[st].label : 'por verificar'}${ch?.note ? ` · ${ch.note}` : ''}`;
+  const label = `${ITEM[k].label}: ${st ? STATUS[st].label : 'por verificar'}${k === PLATE_ITEM ? ` · ${plateText(r.h.al_plate)}` : ''}${ch?.note ? ` · ${ch.note}` : ''}`;
   return html`<td class="mx-c"><button class="mxb ${st || 'none'}${ch?.note ? ' noted' : ''}" type="button" data-action="a-cell" data-house="${r.h.id}" data-item="${k}" title="${label}" aria-label="${r.h.name}, ${label}">${st ? SYMBOL[st] : ''}</button></td>`;
 }
 
@@ -347,7 +349,7 @@ export function renderHousesPage(rows, f, { open = false } = {}) {
 export function housesCsv(rows, f) {
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['Casa', 'Zona', 'Número de registo', 'Estado', 'Seguro', 'Seguro: fim do período', 'Titular do seguro', 'Seguradora',
-    ...ITEMS.filter(i => i.key !== 'seguro').map(i => i.label), 'Notas dos itens', 'Notas'];
+    ...ITEMS.filter(i => i.key !== 'seguro').flatMap(i => (i.key === PLATE_ITEM ? [i.label, 'Tamanho da placa AL'] : [i.label])), 'Notas dos itens', 'Notas'];
   const lines = [head.map(cell).join(';')];
   for (const r of filterRows(rows, f)) {
     const p = r.insurance.policy;
@@ -355,7 +357,10 @@ export function housesCsv(rows, f) {
     lines.push([
       r.h.name, cleanZone(r.h.zone), r.h.al_number, HOUSE_STATES[r.state].label, INSURANCE[r.insurance.state].label,
       p ? fmtDate(p.end_date) : '', p ? PAYERS[p.payer] : '', p ? String(p.insurer || '') : '',
-      ...ITEMS.filter(i => i.key !== 'seguro').map(i => statusLabel(r.checks.get(i.key)?.status)), notes, r.h.notes,
+      ...ITEMS.filter(i => i.key !== 'seguro').flatMap(i => {
+        const st = statusLabel(r.checks.get(i.key)?.status);
+        return i.key === PLATE_ITEM ? [st, PLATES[r.h.al_plate] || ''] : [st];
+      }), notes, r.h.notes,
     ].map(cell).join(';'));
   }
   return '﻿' + lines.join('\r\n');
@@ -423,6 +428,7 @@ function logLine(l) {
   if (l.kind === 'arquivada') return html`<b>Casa arquivada</b>`;
   if (l.kind === 'reativada') return html`<b>Casa reativada</b>`;
   if (l.kind === 'nome') return html`<b>Nome</b>: ${l.from_value} → ${l.to_value}`;
+  if (l.kind === 'placa') return html`<b>Tamanho da placa AL</b>: ${plateLabel(l.from_value)} → ${plateLabel(l.to_value)}`;
   const [label, empty] = LOG_KIND[l.kind] || [l.kind, 'apagado'];
   return html`<b>${label}</b>: ${l.to_value || empty}`;
 }

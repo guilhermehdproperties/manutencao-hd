@@ -174,7 +174,7 @@ api.get('/api/houses', async ({ db, user }) => {
       (SELECT COUNT(*) FROM quotes q WHERE q.house_id = h.id AND q.status IN (${OPEN_STAGES.map(() => '?').join(', ')})) AS open_quotes`;
   const today = todayLisbon();
   const [rows, policies] = await Promise.all([
-    db.all(`SELECT h.id, h.name, h.zone, h.address, h.notes, h.al_number, h.active${counts}
+    db.all(`SELECT h.id, h.name, h.zone, h.address, h.notes, h.al_number, h.al_plate, h.active${counts}
       FROM houses h ORDER BY h.active DESC, h.name COLLATE NOCASE`, ...(!maintenance ? [] : [...(isAdmin(user) ? [] : [user.id]), ...OPEN_STAGES])),
     lodging ? db.all('SELECT id, house_id, type, status, start_date, end_date, auto_renew FROM insurance_policies') : [],
   ]);
