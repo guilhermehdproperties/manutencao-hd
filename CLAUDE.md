@@ -71,7 +71,7 @@
 ## Reorganização (pedido de 12/2026, por passos)
 1. Barra de cima comum (Conta e Pessoas fora das áreas) e acessos por área (feito e publicado a 15/12/2026: ver «Acessos e áreas»). As permissões de cada pessoa serão indicadas depois por quem gere as pessoas.
 2. «Alojamentos» como a lista única das casas (acrescentar e retirar, dados básicos, botões para a ficha, a manutenção e os seguros), no lado direito da barra de cima; acrescentam ou retiram casas a administração da manutenção e quem tem a conformidade (feito e publicado a 16/12/2026: ver «Alojamentos»).
-3. Página «Avisos» igual na Frota, nos Seguros e nos RH (destinatários, dias antes, hora, email de teste, últimos emails) (feito: ver «Avisos por email»; por publicar).
+3. Página «Avisos» igual na Frota, nos Seguros e nos RH (destinatários, dias antes, hora, email de teste, últimos emails) (feito e publicado a 17/12/2026: ver «Avisos por email»).
 4. Área Finanças (casas com renda e à comissão, despesas, empréstimos, ordenados). Os valores (rendas por mês, percentagens) nunca entram no repositório; só entram na D1 com autorização, quando a área existir.
 
 ## Regras do negócio (manutenção)
