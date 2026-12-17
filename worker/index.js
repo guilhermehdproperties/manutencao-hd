@@ -1,5 +1,5 @@
-// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia, lembretes da frota, avisos dos seguros
-// e avisos das consultas de medicina do trabalho (Recursos Humanos).
+// Ponto de entrada na Cloudflare: pedidos da aplicação, avisos das tarefas do dia, lembretes da frota, avisos dos seguros,
+// avisos das consultas de medicina do trabalho (Recursos Humanos) e lembrete do pagamento das rendas (Finanças).
 import { json, body, bad, withSecurity, HttpError } from './http.js';
 import { openDb } from './db.js';
 import { api } from './api.js';
@@ -11,6 +11,7 @@ import { canOpen } from './roles.js';
 import { runReminders as fleetReminders } from './fleet/emails.js';
 import { insuranceReminders } from './seguros/avisos.js';
 import { hrReminders } from './rh/avisos.js';
+import { financeReminders } from './financas/avisos.js';
 
 const INLINE = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/;
 
@@ -134,6 +135,8 @@ export default {
         // Medicina do trabalho: antes da data de cada consulta (por omissão, 30 e 7 dias antes) e, depois, uma vez por
         // semana até ser registada.
         ['rh', () => hrReminders(db, env)],
+        // Finanças: lembrete do pagamento das rendas (por omissão, 1 dia antes do dia 8 de cada mês).
+        ['financas', () => financeReminders(db, env)],
       ];
       for (const [name, job] of jobs) {
         try {

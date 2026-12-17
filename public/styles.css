@@ -1252,3 +1252,49 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
   .rh-kpis .kpi{padding:12px 14px}
   .rh-kpis .kpi small{display:none}
 }
+/* Finanças: casas com renda e casas à comissão (um mês de cada vez) */
+.fin-monthbar{gap:6px}
+.fin-month{min-width:150px;text-align:center;font-weight:600;font-size:15px}
+.fin-month::first-letter{text-transform:uppercase}
+.fin-neg{color:var(--crit-ink)}
+.fin-soft{color:var(--muted)}
+.fin-tools{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.fin-table tbody tr.fin-row{cursor:pointer}
+.fin-table tbody tr.fin-row:hover > *{background:var(--sand)}
+.fin-table .fin-name{all:unset;cursor:pointer;font-weight:600;display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.fin-table .fin-name:focus-visible,.fin-open:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+.fin-table th small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.fin-table .fin-count{display:block;font-size:11.5px;color:var(--muted)}
+.fin-note{margin-top:14px}
+.fin-open{all:unset;cursor:pointer;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.fin-open::after{content:"";position:absolute;inset:0} /* o cartão todo abre o mês */
+.fin-lines{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:13px;color:var(--ink-2)}
+.fin-lines b{text-align:right;font-variant-numeric:tabular-nums}
+.fin-card.is-pending{border-style:dashed}
+.fin-label{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.fin-auto{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sand)}
+.fin-auto ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
+.fin-auto li{display:flex;justify-content:space-between;gap:12px}
+.fin-auto li b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fin-auto small{font-size:12px;color:var(--muted)}
+.fin-sum{font-size:14px;color:var(--ink-2);padding:10px 12px;border-radius:10px;background:var(--brand-wash)}
+.fin-extras{display:grid;gap:8px}
+.fin-extras:empty{display:none}
+.fin-extra{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:8px;align-items:center}
+.fin-extra input{width:100%;height:42px;padding:0 12px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);font-size:16px}
+.fin-extra input:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-wash)}
+.fin-add{justify-self:start}
+.fin-picksearch{max-width:none}
+.fin-danger{color:var(--crit-ink)}
+@media (max-width:860px){
+  .fin-tools{margin-left:0}
+  .fin-month{min-width:0}
+  .fin-extra{grid-template-columns:minmax(0,1fr) 96px auto}
+  /* No telemóvel, os totais ficam compactos: dois lado a lado e o principal por baixo, a toda a largura. */
+  .fin-kpis{grid-template-columns:1fr 1fr;gap:8px}
+  .fin-kpis .kpi{padding:10px 12px}
+  .fin-kpis .kpi b{font-size:19px}
+  .fin-kpis .kpi.hero{grid-column:1/-1;order:3}
+  .fin-kpis .kpi.hero b{font-size:22px}
+  .fin-kpis .kpi:not(.hero) small{display:none}
+}

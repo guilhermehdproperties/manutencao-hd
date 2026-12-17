@@ -1,4 +1,4 @@
-// Áreas da aplicação (Manutenção, Frota, Conformidade e seguros, Recursos Humanos), os separadores de cada área, o botão
+// Áreas da aplicação (Manutenção, Frota, Conformidade e seguros, Recursos Humanos, Finanças), os separadores de cada área, o botão
 // principal do topo e o que não é de nenhuma área (os Alojamentos, a Conta e as Pessoas), sempre à mão.
 // Cada pessoa vê as áreas a que tem acesso (`state.areas`, dado na página Pessoas); a primeira é a de entrada.
 import { html, icon, avatar, firstName } from './core.js';
@@ -8,6 +8,7 @@ export const AREAS = {
   frota: { label: 'Frota', icon: 'car', home: 'frota' },
   conformidade: { label: 'Conformidade e seguros', icon: 'shield', home: 'alojamentos' },
   rh: { label: 'Recursos Humanos', icon: 'briefcase', home: 'rh' },
+  financas: { label: 'Finanças', icon: 'euro', home: 'financas/rendas' },
 };
 
 // Páginas que não são de nenhuma área: abrem-se sem sair da área em que se está.
@@ -19,7 +20,8 @@ export const seesHouses = s => s.areas.has('manutencao') || s.areas.has('conform
 export const editsHouses = s => s.isAdmin || s.areas.has('conformidade');
 
 // [rota, endereço, ícone, nome, opções]. admin: só a administração da manutenção; team: só sem a Conformidade e seguros
-// (quem a tem verifica as casas lá); tab: false fica fora da barra do telemóvel (no máximo 5, contando com os Alojamentos).
+// (quem a tem verifica as casas lá); tab: false fica fora da barra do telemóvel (no máximo 5, contando com os Alojamentos);
+// short: nome mais curto na barra do telemóvel.
 const NAVS = {
   manutencao: [
     ['calendario', 'calendario', 'calendar', 'Calendário'],
@@ -47,6 +49,11 @@ const NAVS = {
     ['rh-trabalhadores', 'rh/trabalhadores', 'users', 'Trabalhadores'],
     ['rh-avisos', 'rh/avisos', 'bell', 'Avisos'],
   ],
+  financas: [
+    ['financas-rendas', 'financas/rendas', 'key', 'Casas com renda', { short: 'Rendas' }],
+    ['financas-comissao', 'financas/comissao', 'tag', 'Casas à comissão', { short: 'Comissões' }],
+    ['financas-avisos', 'financas/avisos', 'bell', 'Avisos'],
+  ],
 };
 
 export const areasFor = s => Object.keys(AREAS).filter(a => s.areas.has(a));
@@ -56,6 +63,7 @@ export function areaOf(routeName, current = 'manutencao') {
   if (routeName.startsWith('frota')) return 'frota';
   if (routeName.startsWith('alojamentos')) return 'conformidade';
   if (routeName === 'rh' || routeName.startsWith('rh-')) return 'rh';
+  if (routeName.startsWith('financas')) return 'financas';
   if (APP_PAGES.includes(routeName)) return current;
   return 'manutencao';
 }
@@ -80,8 +88,8 @@ const HOUSES_TAB = ['casas', 'casas', 'home', 'Alojamentos'];
 export function navLinks(s, area, tabbar = false) {
   const items = NAVS[area].filter(([, , , , o = {}]) => (!o.admin || s.isAdmin) && (!o.team || !s.areas.has('conformidade')) && (!tabbar || o.tab !== false));
   if (tabbar && seesHouses(s)) items.push(HOUSES_TAB);
-  return html`${items.map(([name, hash, ico, label]) => tabbar
-    ? html`<a href="#${hash}" data-nav="${name}">${icon(ico)}${label}</a>`
+  return html`${items.map(([name, hash, ico, label, o = {}]) => tabbar
+    ? html`<a href="#${hash}" data-nav="${name}">${icon(ico)}${o.short || label}</a>`
     : html`<a class="navlink" href="#${hash}" data-nav="${name}">${icon(ico, 'ico sm')}${label}</a>`)}`;
 }
 
@@ -97,6 +105,8 @@ export function topActions(area) {
   if (area === 'conformidade') {
     return html`<button class="btn btn-primary" type="button" data-action="i-new" aria-label="Nova apólice">${icon('plus')}<span>Nova apólice</span></button>`;
   }
+  // Nas Finanças, os botões de cada página (novo contrato, acrescentar casa) ficam na própria página.
+  if (area === 'financas') return '';
   return html`<button class="btn btn-primary" type="button" data-action="new-task" aria-label="Nova tarefa">${icon('plus')}<span>Nova tarefa</span></button>`;
 }
 

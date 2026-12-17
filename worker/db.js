@@ -3,6 +3,7 @@ import { FLEET_SCHEMA } from './fleet/schema.js';
 import { INSURANCE_SCHEMA } from './seguros/schema.js';
 import { LODGING_SCHEMA } from './alojamentos/schema.js';
 import { HR_SCHEMA } from './rh/schema.js';
+import { FIN_SCHEMA } from './financas/schema.js';
 
 const TASKS_TABLE = `CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
@@ -210,6 +211,10 @@ async function migrateAfter(D) {
     // passam uma vez, mesmo que as notas da casa se apaguem depois.
     `UPDATE houses SET notes = CASE WHEN TRIM(COALESCE(notes, '')) = '' THEN TRIM(al_notes) ELSE notes || char(10) || char(10) || TRIM(al_notes) END,
       al_notes = NULL WHERE TRIM(COALESCE(al_notes, '')) <> ''`,
+    // Finanças (área nova): uma só vez, quem gere as pessoas fica com acesso; depois dá-o a quem quiser, na página Pessoas.
+    `UPDATE users SET areas = CASE WHEN areas = '' THEN 'financas' ELSE areas || ',financas' END
+      WHERE people_admin = 1 AND ',' || areas || ',' NOT LIKE '%,financas,%' AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'financas_acesso')`,
+    `INSERT OR IGNORE INTO settings (key, value) VALUES ('financas_acesso', datetime('now'))`,
   );
   await D.batch(steps.map(s => D.prepare(s)));
 }
@@ -217,7 +222,7 @@ async function migrateAfter(D) {
 // Acesso à base de dados com funções curtas; cria as tabelas na primeira utilização.
 export async function openDb(env) {
   ready ??= migrate(env.DB)
-    .then(() => env.DB.batch([...SCHEMA, ...FLEET_SCHEMA, ...INSURANCE_SCHEMA, ...LODGING_SCHEMA, ...HR_SCHEMA].map(s => env.DB.prepare(s))))
+    .then(() => env.DB.batch([...SCHEMA, ...FLEET_SCHEMA, ...INSURANCE_SCHEMA, ...LODGING_SCHEMA, ...HR_SCHEMA, ...FIN_SCHEMA].map(s => env.DB.prepare(s))))
     .then(() => migrateAfter(env.DB))
     .catch(e => { ready = null; throw e; });
   await ready;

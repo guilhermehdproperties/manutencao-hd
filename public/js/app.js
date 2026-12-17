@@ -1,5 +1,6 @@
 // Arranque, navegação por endereço (#calendario, #tarefa-3, #orcamento-5, #fornecedor-2, #gastos-2026, #relatorio-2026-10…) e ações dos botões.
-// A frota (#frota…), a Conformidade e seguros (#alojamentos…, e #verificacoes) e os Recursos Humanos (#rh…) têm os seus módulos.
+// A frota (#frota…), a Conformidade e seguros (#alojamentos…, e #verificacoes), os Recursos Humanos (#rh…) e as Finanças
+// (#financas…) têm os seus módulos.
 import { api, html, icon, toast, openModal, closeModal, modalOpen, submitModal } from './core.js';
 import { monthOf, addMonths, monthWeeks } from './dates.js';
 import { FLOW } from './stages.js';
@@ -10,6 +11,7 @@ import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetAct
 import { insuranceActions, insuranceInput, insuranceChange, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
 import { isHR, parseHRRoute, loadHR, drawHR, hrTitle, hrActions, hrInput, hrChange, initHR } from './rh/app.js';
+import { isFinance, parseFinanceRoute, loadFinance, drawFinance, financeTitle, financeActions, financeInput, initFinance } from './financas/app.js';
 import { avisosActions, avisosSubmit, initAvisos } from './views-avisos.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
@@ -50,6 +52,7 @@ function parseRoute() {
   if (h.startsWith('frota')) { const r = parseFleetRoute(h); if (r) return r; }
   if (/^(alojamentos|seguros|verificacoes)/.test(h)) { const r = parseLodgingRoute(h); if (r) return r; }
   if (/^rh(\/|$)/.test(h)) { const r = parseHRRoute(h); if (r) return r; }
+  if (/^financas(\/|$)/.test(h)) { const r = parseFinanceRoute(h); if (r) return r; }
   if ((m = h.match(/^tarefa-(\d+)$/))) return { name: 'calendario', task: Number(m[1]) };
   if ((m = h.match(/^orcamento-(\d+)$/))) return { name: 'orcamentos', quote: Number(m[1]) };
   if ((m = h.match(/^casa-(\d+)$/))) return { name: 'casa', id: Number(m[1]) };
@@ -82,6 +85,7 @@ async function load(route) {
   if (route.name.startsWith('frota')) return loadFleet(route);
   if (isLodging(route.name)) return loadLodging(route);
   if (isHR(route.name)) return loadHR(route);
+  if (isFinance(route.name)) return loadFinance(route);
   const who = state.isAdmin && state.person ? `&user=${state.person}` : '';
   if (route.name === 'calendario') {
     const weeks = monthWeeks(state.month);
@@ -100,7 +104,7 @@ async function load(route) {
 
 function draw() {
   const r = state.route;
-  const out = r.name.startsWith('frota') ? drawFleet(r) : isLodging(r.name) ? drawLodging(r) : isHR(r.name) ? drawHR(r) : {
+  const out = r.name.startsWith('frota') ? drawFleet(r) : isLodging(r.name) ? drawLodging(r) : isHR(r.name) ? drawHR(r) : isFinance(r.name) ? drawFinance(r) : {
     calendario: renderCalendar, tarefas: renderTasks, orcamentos: renderQuotes, fornecedores: renderSuppliers, fornecedor: renderSupplier, gastos: renderSpending,
     casas: renderHouses, casa: renderHouse, pessoas: renderPeople, conta: s => renderAccount(s), 'boas-vindas': s => renderAccount(s, true), relatorio: renderReport,
   }[r.name](state);
@@ -113,7 +117,7 @@ function draw() {
   // frota no Painel e os da conformidade nos Seguros).
   const tab = TAB_OF[nav];
   if (tab) document.querySelectorAll(`.tabbar [data-nav="${tab}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
-  const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : isHR(r.name) ? hrTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
+  const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : isHR(r.name) ? hrTitle(r) : isFinance(r.name) ? financeTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];
   document.body.classList.toggle('report-page', r.name === 'relatorio');
   document.title = `${title} · Gestão HD Properties`;
 }
@@ -365,15 +369,16 @@ const actions = {
   },
 };
 
-// Botões da frota (com o prefixo "f-"), dos seguros ("i-"), dos alojamentos ("a-"), dos Recursos Humanos ("h-") e da página
-// Avisos, que é a mesma nas três áreas ("avisos-").
-for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions, avisosActions]) {
+// Botões da frota (com o prefixo "f-"), dos seguros ("i-"), dos alojamentos ("a-"), dos Recursos Humanos ("h-"), das Finanças
+// ("fin-") e da página Avisos, que é a mesma em todas as áreas ("avisos-").
+for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions, financeActions, avisosActions]) {
   for (const k of Object.keys(more)) if (k in actions) throw new Error(`Ação repetida: ${k}`);
   Object.assign(actions, more);
 }
 initFleet(show);
 initInsurance(show);
 initHR(show);
+initFinance(show);
 initAvisos(show);
 initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house, reloadMe: () => loadMe().catch(() => {}) });
 
@@ -412,7 +417,7 @@ function redrawHouses() {
 
 // Pesquisas: só se volta a desenhar a lista, para o teclado não fechar no telemóvel.
 document.addEventListener('input', e => {
-  if (fleetInput(e) || insuranceInput(e) || lodgingInput(e) || hrInput(e)) return;
+  if (fleetInput(e) || insuranceInput(e) || lodgingInput(e) || hrInput(e) || financeInput(e)) return;
   if (e.target.id === 'quoteSearch') { state.quoteFilter.q = e.target.value; document.getElementById('quoteResults').innerHTML = String(quoteResults(state)); }
   if (e.target.id === 'houseSearch') { state.houseFilter.q = e.target.value; redrawHouses(); }
   if (e.target.id === 'supplierSearch') { state.supplierQuery = e.target.value; document.getElementById('supplierResults').innerHTML = String(supplierCards(state)); }

@@ -29,15 +29,16 @@ await D.batch([
 const db = await openDb({ DB: D });
 const rows = () => db.all('SELECT username, role, areas, people_admin, full_access, lodging_access FROM users ORDER BY id');
 
+// Quem gere as pessoas fica também com as Finanças (área nova, dada uma só vez a quem gere as pessoas).
 test('cada conta fica com o que tinha', async () => {
   assert.deepEqual((await rows()).map(r => [r.username, r.role, r.areas, r.people_admin]), [
-    ['vasco', 'admin', 'conformidade,frota,rh', 1],
+    ['vasco', 'admin', 'conformidade,frota,rh,financas', 1],
     ['nuno', 'admin', '', 0],
     ['tiago', 'equipa', '', 0],
     ['bruno', 'nenhum', 'conformidade', 0],
     ['igor', 'equipa', 'conformidade', 0],
     ['hugo', 'admin', 'conformidade', 0],
-    ['rui', 'admin', 'conformidade,frota,rh', 1],
+    ['rui', 'admin', 'conformidade,frota,rh,financas', 1],
     ['telmo', 'equipa', '', 0],
   ]);
   // As colunas antigas ficam como estavam (nada se apaga).
@@ -47,10 +48,13 @@ test('cada conta fica com o que tinha', async () => {
 test('a passagem só se faz uma vez: o que se muda depois fica', async () => {
   await db.run(`UPDATE users SET areas = 'rh', people_admin = 0 WHERE username = 'vasco'`);
   await db.run(`UPDATE users SET role = 'equipa' WHERE username = 'bruno'`);
+  await db.run(`UPDATE users SET people_admin = 1 WHERE username = 'nuno'`);
   // Um arranque novo do servidor (outra cópia do código, como numa máquina nova da Cloudflare) volta a ver as colunas.
   const again = await import(`../worker/db.js?arranque=${Date.now()}`);
   await again.openDb({ DB: D });
   const r = await rows();
   assert.deepEqual([r[0].areas, r[0].people_admin], ['rh', 0]);
   assert.equal(r[3].role, 'equipa');
+  // As Finanças só se dão no primeiro arranque: quem passa depois a gerir as pessoas não as recebe sozinho.
+  assert.deepEqual([r[1].areas, r[1].people_admin], ['', 1]);
 });

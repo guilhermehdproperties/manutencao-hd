@@ -7,8 +7,9 @@ export const COLORS = ['azul', 'laranja', 'roxo', 'turquesa', 'rosa', 'castanho'
 // ou sem a manutenção. Os avisos das tarefas e dos orçamentos escolhem as pessoas por este tipo (worker/notify.js).
 export const MAINTENANCE = { admin: 'Administração', equipa: 'Equipa', nenhum: 'Sem acesso' };
 // As outras áreas, na coluna `areas` (por exemplo "conformidade,frota"): Conformidade e seguros (verificações das casas
-// e seguros, com os custos), Frota e Recursos Humanos. À parte, `people_admin`: gere as pessoas e os acessos (página Pessoas).
-export const AREAS = { conformidade: 'Conformidade e seguros', frota: 'Frota', rh: 'Recursos Humanos' };
+// e seguros, com os custos), Frota, Recursos Humanos e Finanças (casas com renda e casas à comissão). À parte, `people_admin`:
+// gere as pessoas e os acessos (página Pessoas).
+export const AREAS = { conformidade: 'Conformidade e seguros', frota: 'Frota', rh: 'Recursos Humanos', financas: 'Finanças' };
 
 export const areasOf = u => String(u?.areas || '').split(',').filter(a => Object.hasOwn(AREAS, a));
 export const hasMaintenance = u => u.role === 'admin' || u.role === 'equipa';
@@ -21,6 +22,7 @@ const NO_AREA = {
   conformidade: 'Esta conta não tem acesso à conformidade e aos seguros.',
   frota: 'Esta conta não tem acesso à frota.',
   rh: 'Esta conta não tem acesso aos Recursos Humanos.',
+  financas: 'Esta conta não tem acesso às Finanças.',
 };
 export function mustArea(u, area, msg = NO_AREA[area]) { if (!hasArea(u, area)) throw forbidden(msg); }
 // Casas (página Alojamentos): veem a lista quem tem a manutenção ou a conformidade; acrescentam, alteram e arquivam
@@ -42,6 +44,7 @@ const PATHS = [
   [/^\/api\/houses(\/\d+)?$/, ['manutencao', 'conformidade']],
   [/^\/(api|ficheiros)\/frota(\/|$)/, ['frota']],
   [/^\/api\/rh(\/|$)/, ['rh']],
+  [/^\/api\/financas(\/|$)/, ['financas']],
   [/^\/(api\/(alojamentos|seguros)|ficheiros\/seguros)(\/|$)/, ['conformidade']],
   [/^\/api\/verificacoes$/, ['manutencao', 'conformidade']],
 ];

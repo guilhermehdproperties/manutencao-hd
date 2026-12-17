@@ -289,6 +289,7 @@ const AREA_HINTS = {
   frota: 'Veículos, prazos e lembretes da frota.',
   conformidade: 'Verificações das casas e seguros, com os custos.',
   rh: 'Trabalhadores e consultas de medicina do trabalho.',
+  financas: 'Casas com renda e casas à comissão: os valores de cada mês e o lembrete das rendas.',
 };
 
 export function openPersonForm(s, p, after) {

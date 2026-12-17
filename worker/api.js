@@ -1,5 +1,5 @@
 // API: sessão, pessoas, casas e notificações. As tarefas e os orçamentos estão em api-tasks.js e api-quotes.js; a frota em fleet/,
-// os seguros em seguros/ e as verificações dos alojamentos em alojamentos/.
+// os seguros em seguros/, as verificações dos alojamentos em alojamentos/, os Recursos Humanos em rh/ e as Finanças em financas/.
 import { Router, json, body, bad, notFound, HttpError } from './http.js';
 import { createInvite, keyMatches, hashKey, sessionCookie, KEY_RE } from './auth.js';
 import { vapidKeys, allowedEndpoint, notifyUser } from './push.js';
@@ -15,6 +15,7 @@ import { registerFleet } from './fleet/api.js';
 import { registerInsurance } from './seguros/api.js';
 import { registerLodging, houseCreatedLog, houseEditLogs } from './alojamentos/api.js';
 import { registerHR } from './rh/api.js';
+import { registerFinance } from './financas/api.js';
 import { houseInput, uniqueHouse } from './houses.js';
 import { TEAM_ITEMS } from '../public/js/alojamentos/regras.js';
 import { houseCover } from '../public/js/seguros/regras.js';
@@ -253,3 +254,4 @@ registerFleet(api);
 registerInsurance(api);
 registerLodging(api);
 registerHR(api);
+registerFinance(api);

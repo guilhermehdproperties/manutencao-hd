@@ -1,0 +1,303 @@
+// Finanças (só com acesso a esta área): casas com renda (contratos de renda, cada um com uma ou mais casas) e casas à
+// comissão, com os valores de cada mês, e os lembretes do pagamento das rendas (página Avisos, como nas outras áreas). As contas fazem-se com public/js/financas/regras.js (no browser e nos testes);
+// a manutenção de cada mês são os orçamentos pagos nesse mês das casas (não se escreve aqui).
+// Uma casa está num só contrato de renda e nunca está, no mesmo mês, num contrato de renda e à comissão.
+import { json, body, bad, notFound } from '../http.js';
+import { mustArea } from '../roles.js';
+import { str, required, num, id } from '../validate.js';
+import { todayLisbon } from '../../public/js/dates.js';
+import { isYm, overlaps, monthLabel } from '../../public/js/financas/regras.js';
+import { allHouses, contractsWithHouses } from './data.js';
+import { financeSettings, publicFinanceSettings, settingsStmts, recentLog, sendTestEmail } from './avisos.js';
+
+const MAX_HOUSES = 60;
+const MAX_EXTRAS = 20;
+const MAX_BATCH = 90; // a D1 aceita no máximo 100 valores por consulta
+const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+const marks = n => Array(n).fill('?').join(', ');
+
+function ymInput(v, label, needed = true) {
+  if (v === undefined || v === null || v === '') {
+    if (needed) throw bad(`Indique o ${label}.`);
+    return null;
+  }
+  if (!isYm(v)) throw bad(`Mês inválido em ${label}.`);
+  return v;
+}
+
+// Mês pedido no endereço (?mes=AAAA-MM); sem ele, o mês atual.
+function monthParam(url) {
+  const ym = url.searchParams.get('mes') || todayLisbon().slice(0, 7);
+  if (!isYm(ym)) throw bad('Mês inválido.');
+  return ym;
+}
+
+function periodInput(b) {
+  const from_ym = ymInput(b.from_ym, 'primeiro mês');
+  const to_ym = ymInput(b.to_ym, 'último mês', false);
+  if (to_ym && to_ym < from_ym) throw bad('O último mês não pode ser antes do primeiro.');
+  return { from_ym, to_ym };
+}
+
+const money = (v, label) => num(v, { max: 10_000_000, label });
+
+function percentInput(v, needed = true) {
+  const p = num(v, { max: 100, label: 'percentagem' });
+  if (p === null) { if (needed) throw bad('Indique a percentagem da HD Properties.'); return null; }
+  if (p <= 0) throw bad('A percentagem tem de ser maior do que zero.');
+  return p;
+}
+
+// Orçamentos pagos num mês (com o valor final, se houver) das casas de uma lista (os contratos ou as casas à comissão).
+const paidQuotes = (db, ym, join) => db.all(`SELECT q.id, q.house_id, q.description, COALESCE(s.name, q.supplier) AS supplier_name,
+    q.amount, q.final_amount, q.paid_at
+  FROM quotes q ${join} LEFT JOIN suppliers s ON s.id = q.supplier_id
+  WHERE q.status = 'pago' AND q.paid_at BETWEEN ? AND ? ORDER BY q.paid_at, q.id`, `${ym}-01`, `${ym}-31`);
+
+const houseName = async (db, hid) => (await db.first('SELECT name FROM houses WHERE id = ?', hid))?.name || 'Uma das casas';
+
+async function contractOr404(db, cid) {
+  const c = await db.getRow('fin_contracts', id(cid));
+  if (!c) throw notFound('Este contrato já não existe. Atualize a página.');
+  return c;
+}
+
+async function commissionOr404(db, hid) {
+  const h = await db.first('SELECT * FROM fin_commission_houses WHERE house_id = ?', id(hid));
+  if (!h) throw notFound('Esta casa já não está nas casas à comissão. Atualize a página.');
+  return h;
+}
+
+/* ---------- regras que envolvem as duas listas ---------- */
+
+// Casas de um contrato: pelo menos uma, sem repetições, que existam e que não estejam noutro contrato nem à comissão
+// nos mesmos meses.
+async function contractHouses(db, raw, period, exceptContract = 0) {
+  if (!Array.isArray(raw) || !raw.length) throw bad('Escolha pelo menos uma casa.');
+  const ids = [...new Set(raw.map(id))];
+  if (ids.length > MAX_HOUSES) throw bad(`No máximo ${MAX_HOUSES} casas por contrato.`);
+  const found = await db.all(`SELECT id FROM houses WHERE id IN (${marks(ids.length)})`, ...ids);
+  if (found.length !== ids.length) throw bad('Uma das casas já não existe. Atualize a página.');
+  const other = await db.first(`SELECT h.name, c.name AS contract FROM fin_contract_houses ch JOIN fin_contracts c ON c.id = ch.contract_id
+    JOIN houses h ON h.id = ch.house_id WHERE ch.contract_id <> ? AND ch.house_id IN (${marks(ids.length)}) ORDER BY h.name COLLATE NOCASE`, exceptContract, ...ids);
+  if (other) throw bad(`«${other.name}» já está no contrato «${other.contract}».`);
+  const commission = await db.all(`SELECT ch.*, h.name FROM fin_commission_houses ch JOIN houses h ON h.id = ch.house_id
+    WHERE ch.house_id IN (${marks(ids.length)}) ORDER BY h.name COLLATE NOCASE`, ...ids);
+  const clash = commission.find(x => overlaps(x, period));
+  if (clash) throw bad(`«${clash.name}» está nas casas à comissão nesses meses. Uma casa não pode estar à comissão e com renda no mesmo mês.`);
+  return ids;
+}
+
+// Casa à comissão: não pode estar num contrato de renda nos mesmos meses.
+async function notRented(db, hid, period) {
+  const c = await db.first(`SELECT c.* FROM fin_contract_houses ch JOIN fin_contracts c ON c.id = ch.contract_id WHERE ch.house_id = ?`, hid);
+  if (c && overlaps(c, period)) throw bad(`Esta casa está no contrato de renda «${c.name}» nesses meses. Uma casa não pode estar à comissão e com renda no mesmo mês.`);
+}
+
+async function uniqueContract(db, name, exceptId = 0) {
+  const other = await db.first('SELECT id FROM fin_contracts WHERE name = ? COLLATE NOCASE AND id <> ?', name, exceptId);
+  if (other) throw bad('Já existe um contrato com este nome.');
+}
+
+function contractInput(b) {
+  return {
+    name: required(b.name, 'o nome do contrato', 80).replace(/\s+/g, ' '),
+    rent: money(b.rent, 'renda mensal'),
+    ...periodInput(b),
+    notes: str(b.notes, 1000),
+  };
+}
+
+const linkStmts = (db, cid, ids) => {
+  const out = [];
+  for (let i = 0; i < ids.length; i += MAX_BATCH / 2) {
+    const part = ids.slice(i, i + MAX_BATCH / 2);
+    out.push(db.stmt(`INSERT INTO fin_contract_houses (contract_id, house_id) VALUES ${part.map(() => '(?, ?)').join(', ')}`, part.flatMap(h => [cid, h])));
+  }
+  return out;
+};
+
+// Um mês só se preenche se estiver nos meses do contrato (ou da casa à comissão), ou se já tiver valores guardados.
+function monthAllowed(x, ym, savedRow, what) {
+  if (savedRow || (x.from_ym <= ym && (!x.to_ym || ym <= x.to_ym))) return;
+  throw bad(`${what} não tem ${monthLabel(ym)} nos seus meses. Altere primeiro o primeiro ou o último mês.`);
+}
+
+const RENT_MONEY = { revenue: 'faturação', rent: 'renda', electricity: 'luz', water: 'água', telecom: 'telecomunicações', gas: 'gás', cleaning: 'limpeza' };
+
+export function registerFinance(api) {
+  const full = fn => ctx => { mustArea(ctx.user, 'financas'); return fn(ctx); };
+  const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
+
+  /* ---------- casas com renda ---------- */
+
+  // Tudo o que a página de um mês precisa: os contratos (com as casas), as casas (para escolher e para os nomes), os valores
+  // desse mês, os orçamentos pagos nesse mês das casas com renda e os meses das casas à comissão (para não as repetir).
+  get('/api/financas/rendas', async ({ db, url }) => {
+    const ym = monthParam(url);
+    const [contracts, houses, months, quotes, commission] = await Promise.all([
+      contractsWithHouses(db),
+      allHouses(db),
+      db.all('SELECT * FROM fin_rent_months WHERE ym = ?', ym),
+      paidQuotes(db, ym, 'JOIN fin_contract_houses ch ON ch.house_id = q.house_id'),
+      db.all('SELECT house_id, from_ym, to_ym FROM fin_commission_houses'),
+    ]);
+    return json({ today: todayLisbon(), ym, contracts, houses, months, quotes, commission });
+  });
+
+  post('/api/financas/contratos', async ({ db, req, user }) => {
+    const b = await body(req);
+    const row = contractInput(b);
+    await uniqueContract(db, row.name);
+    const ids = await contractHouses(db, b.house_ids, row);
+    const cid = await db.insert('fin_contracts', { ...row, created_by: user.id });
+    try { await db.batch(linkStmts(db, cid, ids)); } catch (e) { await db.run('DELETE FROM fin_contracts WHERE id = ?', cid); throw e; }
+    return json({ ok: true, id: cid });
+  });
+
+  put('/api/financas/contratos/:id', async ({ db, req, params }) => {
+    const c = await contractOr404(db, params.id);
+    const b = await body(req);
+    const row = contractInput(b);
+    await uniqueContract(db, row.name, c.id);
+    const ids = await contractHouses(db, b.house_ids, row, c.id);
+    await db.batch([
+      db.updateStmt('fin_contracts', c.id, { ...row, updated_at: stamp() }),
+      db.stmt('DELETE FROM fin_contract_houses WHERE contract_id = ?', [c.id]),
+      ...linkStmts(db, c.id, ids),
+    ]);
+    return json({ ok: true });
+  });
+
+  // Só para um contrato criado por engano: com valores guardados, termina-se indicando o último mês.
+  del('/api/financas/contratos/:id', async ({ db, params }) => {
+    const c = await contractOr404(db, params.id);
+    const saved = await db.first('SELECT COUNT(*) AS n FROM fin_rent_months WHERE contract_id = ?', c.id);
+    if (saved.n) throw bad(`Este contrato já tem valores guardados (${saved.n === 1 ? '1 mês' : `${saved.n} meses`}). Para o terminar, indique o último mês.`);
+    await db.run('DELETE FROM fin_contracts WHERE id = ?', c.id);
+    return json({ ok: true });
+  });
+
+  // Valores de um contrato num mês. Tudo vazio: o mês volta a não ter nada guardado.
+  put('/api/financas/rendas/:id/:ym', async ({ db, req, user, params }) => {
+    const c = await contractOr404(db, params.id);
+    const ym = ymInput(params.ym, 'mês');
+    const b = await body(req);
+    const row = Object.fromEntries(Object.entries(RENT_MONEY).map(([k, label]) => [k, money(b[k], label)]));
+    row.notes = str(b.notes, 1000);
+    const saved = await db.first('SELECT 1 AS ok FROM fin_rent_months WHERE contract_id = ? AND ym = ?', c.id, ym);
+    monthAllowed(c, ym, saved, 'Este contrato');
+    if (Object.values(row).every(v => v === null)) {
+      await db.run('DELETE FROM fin_rent_months WHERE contract_id = ? AND ym = ?', c.id, ym);
+      return json({ ok: true, cleared: true });
+    }
+    const keys = Object.keys(row);
+    await db.run(`INSERT INTO fin_rent_months (contract_id, ym, ${keys.join(', ')}, updated_by, updated_at) VALUES (?, ?, ${marks(keys.length)}, ?, ?)
+      ON CONFLICT (contract_id, ym) DO UPDATE SET ${keys.map(k => `${k} = excluded.${k}`).join(', ')}, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    c.id, ym, ...keys.map(k => row[k]), user.id, stamp());
+    return json({ ok: true });
+  });
+
+  /* ---------- casas à comissão ---------- */
+
+  // Tudo o que a página de um mês precisa: as casas à comissão, as casas (para escolher e para os nomes), os valores e as
+  // despesas diversas desse mês, os orçamentos pagos nesse mês dessas casas e os meses das casas com renda.
+  get('/api/financas/comissao', async ({ db, url }) => {
+    const ym = monthParam(url);
+    const [list, houses, months, extras, quotes, rented] = await Promise.all([
+      db.all('SELECT * FROM fin_commission_houses'),
+      allHouses(db),
+      db.all('SELECT * FROM fin_commission_months WHERE ym = ?', ym),
+      db.all('SELECT id, house_id, ym, description, amount FROM fin_extras WHERE ym = ? ORDER BY id', ym),
+      paidQuotes(db, ym, 'JOIN fin_commission_houses ch ON ch.house_id = q.house_id'),
+      db.all(`SELECT ch.house_id, c.name, c.from_ym, c.to_ym FROM fin_contract_houses ch JOIN fin_contracts c ON c.id = ch.contract_id`),
+    ]);
+    return json({ today: todayLisbon(), ym, list, houses, months, extras, quotes, rented });
+  });
+
+  post('/api/financas/comissao', async ({ db, req, user }) => {
+    const b = await body(req);
+    const hid = id(b.house_id);
+    if (!await db.first('SELECT id FROM houses WHERE id = ?', hid)) throw bad('Esta casa já não existe. Atualize a página.');
+    if (await db.first('SELECT 1 AS ok FROM fin_commission_houses WHERE house_id = ?', hid)) throw bad(`«${await houseName(db, hid)}» já está nas casas à comissão.`);
+    const row = { percent: percentInput(b.percent), ...periodInput(b), notes: str(b.notes, 1000) };
+    await notRented(db, hid, row);
+    await db.run(`INSERT INTO fin_commission_houses (house_id, percent, from_ym, to_ym, notes, created_by) VALUES (?, ?, ?, ?, ?, ?)`,
+      hid, row.percent, row.from_ym, row.to_ym, row.notes, user.id);
+    return json({ ok: true });
+  });
+
+  put('/api/financas/comissao/:house', async ({ db, req, params }) => {
+    const h = await commissionOr404(db, params.house);
+    const b = await body(req);
+    const row = { percent: percentInput(b.percent), ...periodInput(b), notes: str(b.notes, 1000) };
+    await notRented(db, h.house_id, row);
+    await db.run(`UPDATE fin_commission_houses SET percent = ?, from_ym = ?, to_ym = ?, notes = ?, updated_at = ? WHERE house_id = ?`,
+      row.percent, row.from_ym, row.to_ym, row.notes, stamp(), h.house_id);
+    return json({ ok: true });
+  });
+
+  // Só para uma casa acrescentada por engano: com valores guardados, indica-se o último mês.
+  del('/api/financas/comissao/:house', async ({ db, params }) => {
+    const h = await commissionOr404(db, params.house);
+    const saved = await db.first(`SELECT (SELECT COUNT(DISTINCT ym) FROM (SELECT ym FROM fin_commission_months WHERE house_id = ?1
+      UNION SELECT ym FROM fin_extras WHERE house_id = ?1)) AS n`, h.house_id);
+    if (saved.n) throw bad(`Esta casa já tem valores guardados (${saved.n === 1 ? '1 mês' : `${saved.n} meses`}). Se deixou de estar à comissão, indique o último mês.`);
+    await db.run('DELETE FROM fin_commission_houses WHERE house_id = ?', h.house_id);
+    return json({ ok: true });
+  });
+
+  // Valores de uma casa à comissão num mês, com as despesas diversas (a lista enviada substitui a que havia).
+  put('/api/financas/comissao/:house/:ym', async ({ db, req, user, params }) => {
+    const h = await commissionOr404(db, params.house);
+    const ym = ymInput(params.ym, 'mês');
+    const b = await body(req);
+    const row = { revenue: money(b.revenue, 'faturação'), percent: percentInput(b.percent, false), cleaning: money(b.cleaning, 'limpeza'), notes: str(b.notes, 1000) };
+    const list = b.extras ?? [];
+    if (!Array.isArray(list)) throw bad('Pedido inválido.');
+    if (list.length > MAX_EXTRAS) throw bad(`No máximo ${MAX_EXTRAS} despesas diversas por mês.`);
+    const extras = list.map((e, i) => {
+      const n = i + 1;
+      const amount = money(e?.amount, `valor da despesa ${n}`);
+      if (amount === null) throw bad(`Indique o valor da despesa ${n}.`);
+      return { description: required(e?.description, `a descrição da despesa ${n}`, 120), amount };
+    });
+    const saved = await db.first(`SELECT 1 AS ok FROM fin_commission_months WHERE house_id = ?1 AND ym = ?2
+      UNION SELECT 1 FROM fin_extras WHERE house_id = ?1 AND ym = ?2`, h.house_id, ym);
+    monthAllowed(h, ym, saved, 'Esta casa');
+    const empty = row.revenue === null && row.cleaning === null && row.notes === null && !extras.length;
+    // A percentagem do mês fica guardada com os valores (sem ela, a da casa nesse momento).
+    const percent = row.percent ?? h.percent;
+    const stmts = [
+      db.stmt('DELETE FROM fin_extras WHERE house_id = ? AND ym = ?', [h.house_id, ym]),
+      empty
+        ? db.stmt('DELETE FROM fin_commission_months WHERE house_id = ? AND ym = ?', [h.house_id, ym])
+        : db.stmt(`INSERT INTO fin_commission_months (house_id, ym, revenue, percent, cleaning, notes, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (house_id, ym) DO UPDATE SET revenue = excluded.revenue, percent = excluded.percent, cleaning = excluded.cleaning,
+            notes = excluded.notes, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [h.house_id, ym, row.revenue, percent, row.cleaning, row.notes, user.id, stamp()]),
+      ...extras.map(e => db.stmt('INSERT INTO fin_extras (house_id, ym, description, amount, created_by) VALUES (?, ?, ?, ?, ?)',
+        [h.house_id, ym, e.description, e.amount, user.id])),
+    ];
+    await db.batch(stmts);
+    return json({ ok: true, cleared: empty });
+  });
+
+  /* ---------- avisos: lembrete do pagamento das rendas ---------- */
+
+  get('/api/financas/definicoes', async ({ db, env }) =>
+    json({ settings: publicFinanceSettings(await financeSettings(db, env)), log: await recentLog(db) }));
+
+  // Só muda o que vier: destinatários, dias de aviso, hora e dia de pagamento das rendas.
+  put('/api/financas/definicoes', async ({ db, env, req }) => {
+    const stmts = settingsStmts(db, await body(req));
+    if (stmts.length) await db.batch(stmts);
+    return json({ ok: true, settings: publicFinanceSettings(await financeSettings(db, env)) });
+  });
+
+  // Email de teste: o lembrete do próximo pagamento, com os contratos registados (ou exemplos), com «[Teste]» no assunto.
+  post('/api/financas/definicoes/teste', async ({ db, env, url }) => {
+    await sendTestEmail(db, env, url.origin);
+    return json({ ok: true });
+  });
+}
