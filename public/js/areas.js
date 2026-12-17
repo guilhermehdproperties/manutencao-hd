@@ -35,6 +35,7 @@ const NAVS = {
     ['frota-veiculos', 'frota/veiculos', 'car', 'Veículos'],
     ['frota-prazos', 'frota/prazos', 'calendar', 'Prazos'],
     ['frota-historico', 'frota/historico', 'history', 'Histórico'],
+    ['frota-combustivel', 'frota/combustivel', 'fuel', 'Combustível', { tab: false }],
     ['frota-avisos', 'frota/avisos', 'bell', 'Avisos', { tab: false }],
   ],
   conformidade: [

@@ -1304,3 +1304,46 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
   .fin-kpis .kpi.hero b{font-size:22px}
   .fin-kpis .kpi:not(.hero) small{display:none}
 }
+/* Frota: combustível (página, ficha do carro e janela das faturas) */
+body[data-area="frota"] .fuel-table th:first-child{white-space:normal;max-width:280px;min-width:200px}
+body[data-area="frota"] .fuel-table th small,body[data-area="frota"] .fuel-table td small{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:2px}
+body[data-area="frota"] .fuel-table tbody th small .link{font-size:12px}
+body[data-area="frota"] .fuel-table tr.fuel-group th{position:static;max-width:none;padding-top:14px;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;background:var(--sand)}
+body[data-area="frota"] .fuel-table td b{font-weight:600}
+body[data-area="frota"] .veh{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none;font-weight:600}
+body[data-area="frota"] a.veh:hover span{text-decoration:underline}
+body[data-area="frota"] .fuel-free{font-weight:600;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+body[data-area="frota"] .fuel-list{display:grid;padding:2px 20px 10px}
+body[data-area="frota"] .fuel-item{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+body[data-area="frota"] .fuel-item:first-child{border-top:0}
+body[data-area="frota"] .fuel-item .btn{justify-self:start}
+body[data-area="frota"] .fuel-bars{margin-top:0}
+body[data-area="frota"] .fuel-bars .bar-row{grid-template-columns:76px minmax(0,1fr)}
+body[data-area="frota"] .fuel-cards .fuel-car{flex:none}
+body[data-area="frota"] .fuel-car-card .facts{border-bottom:1px solid var(--line)}
+body[data-area="frota"] .fuel-pick{display:grid;justify-items:center;gap:8px;text-align:center;padding:26px 16px;border:1.5px dashed var(--line-2);border-radius:var(--r-lg);background:var(--sand);cursor:pointer}
+body[data-area="frota"] .fuel-pick:hover,body[data-area="frota"] .fuel-pick.over{border-color:var(--brand);background:var(--brand-wash)}
+body[data-area="frota"] .fuel-pick b{font-size:15px}
+body[data-area="frota"] .fuel-pick small{color:var(--muted);font-size:12.5px;max-width:46ch}
+body[data-area="frota"] .fuel-files{list-style:none;margin:0;padding:0;display:grid;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+body[data-area="frota"] .fuel-files li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 12px;border-top:1px solid var(--line);font-size:13px}
+body[data-area="frota"] .fuel-files li:first-child{border-top:0}
+body[data-area="frota"] .fuel-files li small{grid-column:1 / -1;color:var(--muted);font-size:12px}
+body[data-area="frota"] .fuel-files li.bad small{color:var(--crit-ink)}
+body[data-area="frota"] .fuel-files li.old{opacity:.6}
+body[data-area="frota"] .fuel-files b{font-variant-numeric:tabular-nums;white-space:nowrap}
+body[data-area="frota"] .fuel-sum{display:grid;gap:6px;font-size:13.5px;padding:12px 14px;border-radius:10px;background:var(--brand-wash);color:var(--ink-2)}
+body[data-area="frota"] .fuel-sum b{color:var(--ink)}
+body[data-area="frota"] .fuel-modal .modal-f{position:sticky;bottom:0;background:var(--surface);z-index:1}
+@media (max-width:860px){
+  body[data-area="frota"] .fuel-kpis{grid-template-columns:1fr 1fr;gap:8px}
+  body[data-area="frota"] .fuel-kpis .kpi{padding:10px 12px}
+  body[data-area="frota"] .fuel-kpis .kpi b{font-size:19px}
+  body[data-area="frota"] .fuel-kpis .kpi.hero{grid-column:1/-1}
+  body[data-area="frota"] .fuel-kpis .kpi.hero b{font-size:24px}
+  body[data-area="frota"] .fuel-kpis .kpi:not(.hero) small{display:none}
+  body[data-area="frota"] .fuel-kpis .fuel-month{display:none}
+  body[data-area="frota"] .fuel-cards li{flex-wrap:wrap}
+  body[data-area="frota"] .fuel-cards .d-n{flex-basis:calc(100% - 42px)}
+  body[data-area="frota"] .fuel-cards .fuel-car{margin-left:42px}
+}

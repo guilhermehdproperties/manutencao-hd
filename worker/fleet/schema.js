@@ -93,4 +93,54 @@ export const FLEET_SCHEMA = [
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE INDEX IF NOT EXISTS email_log_key ON email_log(deadline_id, due_key, offset_days, status)`,
+
+  // Combustível (cartões da Radius): os cartões, as faturas carregadas e os movimentos de combustível e carregamentos de
+  // cada fatura. Cada cartão pode ser de um carro; um movimento só tem carro próprio (vehicle_id) quando não é o do cartão.
+  `CREATE TABLE IF NOT EXISTS fleet_cards (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT,
+    provider TEXT NOT NULL DEFAULT 'radius',
+    vehicle_id INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT
+  )`,
+  // total: o total da fatura (com as taxas e os serviços, que não se trazem); fuel_total: o combustível e os carregamentos.
+  `CREATE TABLE IF NOT EXISTS fleet_fuel_invoices (
+    id INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL DEFAULT 'radius',
+    number TEXT NOT NULL,
+    date TEXT NOT NULL,
+    total REAL,
+    fuel_total REAL NOT NULL DEFAULT 0,
+    moves INTEGER NOT NULL DEFAULT 0,
+    file_name TEXT,
+    import_id TEXT,
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (provider, number)
+  )`,
+  // kind: combustivel, adblue ou eletricidade (litros ou kWh em qty). Valores da fatura: net sem IVA, vat o IVA e total o pago.
+  `CREATE TABLE IF NOT EXISTS fleet_fuel (
+    id INTEGER PRIMARY KEY,
+    invoice_id INTEGER REFERENCES fleet_fuel_invoices(id) ON DELETE CASCADE,
+    card_id INTEGER REFERENCES fleet_cards(id) ON DELETE SET NULL,
+    vehicle_id INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    date TEXT NOT NULL,
+    time TEXT,
+    place TEXT,
+    product TEXT,
+    qty REAL,
+    price REAL,
+    net REAL,
+    vat REAL,
+    total REAL NOT NULL,
+    km INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS fleet_fuel_date ON fleet_fuel(date)`,
+  `CREATE INDEX IF NOT EXISTS fleet_fuel_card ON fleet_fuel(card_id, date)`,
+  `CREATE INDEX IF NOT EXISTS fleet_fuel_invoice ON fleet_fuel(invoice_id)`,
 ];

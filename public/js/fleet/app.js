@@ -1,5 +1,5 @@
-// Frota (para quem tem esta área): páginas #frota, #frota/veiculos, #frota/veiculo-3, #frota/prazos, #frota/historico
-// e #frota/avisos (antes #frota/definicoes), os dados de cada uma e as ações dos botões (todas com o prefixo "f-").
+// Frota (para quem tem esta área): páginas #frota, #frota/veiculos, #frota/veiculo-3, #frota/prazos, #frota/historico,
+// #frota/combustivel e #frota/avisos (antes #frota/definicoes), os dados de cada uma e as ações dos botões (prefixo "f-").
 // O formulário e o email de teste da página Avisos são os das outras áreas (../views-avisos.js).
 import { api, html, icon, toast, confirmDialog, fileUrl } from './core.js';
 import { renderPainel, renderVeiculos, rankDeadlines, setTileFilter, setVehicleFilter } from './dashboard.js';
@@ -7,8 +7,10 @@ import { renderVeiculo, setPhoto, setHistFilter } from './vehicle.js';
 import { renderPrazos, renderHistorico, renderAvisosFrota, setTypeFilter, histFilters, importSummary } from './other.js';
 import { openVehicleForm, openKmForm, uploadFiles, pickFiles } from './forms-vehicle.js';
 import { openDeadlineForm, openDoneForm, openHistoryForm, openMailPreview } from './forms-ops.js';
+import { renderCombustivel, fuelUi, openCardForm } from './fuel.js';
 
-export const FLEET_TITLES = { frota: 'Painel da frota', 'frota-veiculos': 'Veículos', 'frota-prazos': 'Prazos da frota', 'frota-historico': 'Histórico da frota', 'frota-avisos': 'Avisos da frota' };
+export const FLEET_TITLES = { frota: 'Painel da frota', 'frota-veiculos': 'Veículos', 'frota-prazos': 'Prazos da frota', 'frota-historico': 'Histórico da frota',
+  'frota-combustivel': 'Combustível da frota', 'frota-avisos': 'Avisos da frota' };
 
 export function parseFleetRoute(h) {
   if (h === 'frota') return { name: 'frota' };
@@ -16,11 +18,11 @@ export function parseFleetRoute(h) {
   if (v) return { name: 'frota-veiculo', id: Number(v[1]) };
   // As definições passaram a chamar-se Avisos (como nas outras áreas).
   if (h === 'frota/definicoes') { history.replaceState(null, '', '#frota/avisos'); return { name: 'frota-avisos' }; }
-  const p = h.match(/^frota\/(veiculos|prazos|historico|avisos)$/);
+  const p = h.match(/^frota\/(veiculos|prazos|historico|combustivel|avisos)$/);
   return p ? { name: `frota-${p[1]}` } : null;
 }
 
-const fleet = { overview: null, vehicle: null, history: null, settings: null, imp: null };
+const fleet = { overview: null, vehicle: null, history: null, settings: null, imp: null, fuel: null };
 let route = { name: 'frota' };
 let show = async () => {};
 
@@ -34,6 +36,7 @@ export async function loadFleet(r) {
   const jobs = [api('/overview').then(o => { fleet.overview = o; })];
   if (r.name === 'frota-veiculo') jobs.push(api(`/vehicles/${r.id}`).then(v => { fleet.vehicle = v; }));
   if (r.name === 'frota-historico') jobs.push(api(`/history?${historyQuery()}`).then(x => { fleet.history = x.history; }));
+  if (r.name === 'frota-combustivel') jobs.push(api(`/fuel${fuelUi.year ? `?year=${fuelUi.year}` : ''}`).then(x => { fleet.fuel = x; fuelUi.year = x.year; }));
   if (r.name === 'frota-avisos') jobs.push(api('/settings').then(s => { fleet.settings = s; }));
   await Promise.all(jobs);
   // Enquanto os dados não forem trazidos da antiga aplicação, o painel mostra quantos há lá e o botão para os trazer.
@@ -66,6 +69,7 @@ export function drawFleet(r) {
     'frota-veiculo': () => renderVeiculo(fleet.vehicle, o.emails.settings),
     'frota-prazos': () => renderPrazos(o),
     'frota-historico': () => renderHistorico(o, fleet.history),
+    'frota-combustivel': () => renderCombustivel(fleet.fuel, o),
     'frota-avisos': () => renderAvisosFrota(fleet.settings),
   }[r.name]();
   return out;
@@ -116,6 +120,26 @@ export const fleetActions = {
     openHistoryForm({ vehicle: route.name === 'frota-veiculo' ? fleet.vehicle.vehicle : null, vehicles: fleet.overview.vehicles, today: today() }, after);
   },
   'f-edit-history': el => { const h = historyById(Number(el.dataset.id)); openHistoryForm({ entry: h, vehicle: vehicleById(h.vehicle_id), vehicles: fleet.overview.vehicles, today: today() }, after); },
+  'f-fuel-import': async () => {
+    if (mustImportFirst()) return;
+    const { openFuelImport } = await import('./fuel-import.js');
+    openFuelImport(() => after({ goto: 'frota/combustivel' }));
+  },
+  'f-fuel-card': el => {
+    const card = (fleet.fuel?.cards || []).find(c => c.id === Number(el.dataset.id)) || (fleet.vehicle?.fuel?.cards || []).find(c => c.id === Number(el.dataset.id));
+    if (card) openCardForm(card, fleet.overview.vehicles, after);
+  },
+  'f-fuel-more': () => { fuelUi.shown += 100; redraw(); },
+  'f-fuel-invoices': () => { fuelUi.allInvoices = true; redraw(); },
+  'f-fuel-of': el => {
+    fuelUi.who = `v${el.dataset.id}`; fuelUi.year = today().slice(0, 4); fuelUi.shown = 40;
+    location.hash = '#frota/combustivel';
+  },
+  'f-fuel-invoice-delete': async el => {
+    if (!await confirmDialog({ title: `Apagar a fatura ${el.dataset.number}`, text: 'Os movimentos desta fatura deixam de contar. Pode voltar a carregá-la depois, se for preciso.' })) return;
+    try { await api(`/fuel/invoices/${el.dataset.id}`, { method: 'DELETE' }); toast('Fatura apagada.'); show({ keepScroll: true }); }
+    catch (err) { toast(err.message, true); }
+  },
   'f-add-photos': () => addFiles('foto'),
   'f-add-docs': () => addFiles('documento'),
   'f-cover': async el => {
@@ -198,6 +222,8 @@ export function fleetInput(e) {
 }
 
 export function fleetChange(e) {
+  if (e.target.id === 'fuel-year') { fuelUi.year = e.target.value; fuelUi.shown = 40; fuelUi.allInvoices = false; show({ keepScroll: true }); return true; }
+  if (e.target.id === 'fuel-who') { fuelUi.who = e.target.value; fuelUi.shown = 40; redraw(); return true; }
   const key = { 'hf-vehicle': 'vehicle_id', 'hf-category': 'category', 'hf-year': 'year' }[e.target.id];
   if (!key) return false;
   histFilters[key] = e.target.value;

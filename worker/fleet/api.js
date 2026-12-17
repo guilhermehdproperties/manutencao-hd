@@ -1,4 +1,5 @@
-// Frota (só para quem tem acesso a esta área): painel, veículos, prazos, histórico, ficheiros, lembretes por email e cópia.
+// Frota (só para quem tem acesso a esta área): painel, veículos, prazos, histórico, ficheiros, lembretes por email, cópia
+// e combustível (./fuel.js).
 // Vem da antiga aplicação da frota; as rotas ficam em /api/frota/... e as tabelas têm nomes próprios
 // (vehicles, vehicle_deadlines, vehicle_history, vehicle_files, email_log).
 import * as R from '../../public/js/rules.js';
@@ -9,6 +10,7 @@ import { id, num, str, date, vehicleInput, deadlineInput, historyInput } from '.
 import { upcomingReminders, reminderEmail, sampleReminder, runReminders, sendMail, dueRemindersFor, logEmail } from './emails.js';
 import { noticeStmts } from '../avisos.js';
 import { importFleet, importStatus } from './import.js';
+import { registerFuel, vehicleFuel, yearCosts } from './fuel.js';
 
 const nf = new Intl.NumberFormat('pt-PT');
 const missing = what => notFound(`${what} não encontrado.`);
@@ -54,11 +56,11 @@ export function registerFleet(main) {
     const s = await fleetSettings(db, env);
     // Endereço público da aplicação, para os botões dos emails.
     if (s.app_url !== url.origin) ctx.waitUntil(setSetting(db, 'app_url', url.origin));
-    const [vehicles, deadlines, byCategory, byVehicle, recent, upcoming] = await Promise.all([
+    // Custos do ano: as operações do Histórico e o combustível dos cartões.
+    const [vehicles, deadlines, [byCategory, byVehicle], recent, upcoming] = await Promise.all([
       db.all(`SELECT * FROM vehicles ORDER BY status = 'vendido', status = 'inativo', make, model`),
       db.all(OPEN + ' ORDER BY d.due_date'),
-      db.all(`SELECT category, SUM(cost) AS total FROM vehicle_history WHERE date LIKE ? AND cost > 0 GROUP BY category ORDER BY total DESC`, year + '%'),
-      db.all(`SELECT vehicle_id, SUM(cost) AS total FROM vehicle_history WHERE date LIKE ? AND cost > 0 GROUP BY vehicle_id`, year + '%'),
+      yearCosts(db, year),
       db.all(`SELECT * FROM email_log ORDER BY id DESC LIMIT 5`),
       upcomingReminders(db, s, today, 5),
     ]);
@@ -69,12 +71,14 @@ export function registerFleet(main) {
 
   api.get('/api/vehicles/:id', async ({ db, params }) => {
     const v = await vehicleOr404(db, id(params.id));
-    const [deadlines, history, files] = await Promise.all([
+    const today = R.todayLisbon();
+    const [deadlines, history, files, fuel] = await Promise.all([
       db.all(`SELECT * FROM vehicle_deadlines WHERE vehicle_id = ? AND status = 'aberto' ORDER BY due_date`, v.id),
       db.all('SELECT * FROM vehicle_history WHERE vehicle_id = ? ORDER BY date DESC, id DESC', v.id),
       db.all('SELECT id, vehicle_id, history_id, kind, name, mime, size, created_at FROM vehicle_files WHERE vehicle_id = ? ORDER BY id DESC', v.id),
+      vehicleFuel(db, v.id, today),
     ]);
-    return json({ today: R.todayLisbon(), vehicle: v, deadlines, history, files });
+    return json({ today, vehicle: v, deadlines, history, files, fuel });
   });
 
   api.post('/api/vehicles', async ({ db, req }) => {
@@ -127,10 +131,13 @@ export function registerFleet(main) {
   api.delete('/api/vehicles/:id', async ({ db, env, params }) => {
     const v = await vehicleOr404(db, id(params.id));
     const stored = await db.all('SELECT stored FROM vehicle_files WHERE vehicle_id = ?', v.id);
+    // O combustível fica (os cartões passam a não ter carro).
     await db.batch([
       db.stmt('DELETE FROM vehicle_deadlines WHERE vehicle_id = ?', [v.id]),
       db.stmt('DELETE FROM vehicle_files WHERE vehicle_id = ?', [v.id]),
       db.stmt('DELETE FROM vehicle_history WHERE vehicle_id = ?', [v.id]),
+      db.stmt('UPDATE fleet_cards SET vehicle_id = NULL WHERE vehicle_id = ?', [v.id]),
+      db.stmt('UPDATE fleet_fuel SET vehicle_id = NULL WHERE vehicle_id = ?', [v.id]),
       db.stmt('DELETE FROM vehicles WHERE id = ?', [v.id]),
     ]);
     await Promise.all(stored.map(f => env.FILES.delete(f.stored)));
@@ -377,17 +384,22 @@ export function registerFleet(main) {
 
   // Todos os dados em JSON; o browser junta-lhes os ficheiros num .zip.
   api.get('/api/export', async ({ db }) => {
-    const [vehicles, deadlines, history, files, settings, email_log] = await Promise.all([
+    const [vehicles, deadlines, history, files, settings, email_log, fuel_cards, fuel_invoices, fuel] = await Promise.all([
       db.all('SELECT * FROM vehicles'), db.all('SELECT * FROM vehicle_deadlines'), db.all('SELECT * FROM vehicle_history'),
       db.all('SELECT id, vehicle_id, history_id, kind, name, mime, size, created_at FROM vehicle_files'),
       db.all(`SELECT key, value FROM settings WHERE key IN ('frota_recipients', 'frota_days_before', 'frota_send_hour', 'frota_km_threshold')`),
       db.all('SELECT * FROM email_log'),
+      db.all('SELECT * FROM fleet_cards'), db.all('SELECT * FROM fleet_fuel_invoices'), db.all('SELECT * FROM fleet_fuel'),
     ]);
-    return json({ exported_at: new Date().toISOString(), vehicles, deadlines, history, files, settings, email_log });
+    return json({ exported_at: new Date().toISOString(), vehicles, deadlines, history, files, settings, email_log, fuel_cards, fuel_invoices, fuel });
   });
 
   /* ---------- dados da antiga aplicação da frota ---------- */
 
   api.get('/api/import', async ({ db, env }) => json(await importStatus(db, env)));
   api.post('/api/import', async ({ db, env, url }) => json(await importFleet(db, env, url.origin)));
+
+  /* ---------- combustível (./fuel.js) ---------- */
+
+  registerFuel(api);
 }

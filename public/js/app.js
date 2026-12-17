@@ -38,7 +38,7 @@ const NAV_OF = {
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros',
   'rh-trabalhador': 'rh-trabalhadores',
 };
-const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'alojamentos-avisos': 'alojamentos-seguros' };
+const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'frota-combustivel': 'frota-historico', 'alojamentos-avisos': 'alojamentos-seguros' };
 // Área de que cada página precisa (os Alojamentos, a Conta e as Pessoas não são de nenhuma; os Alojamentos são para quem tem
 // a manutenção ou a conformidade e as Pessoas para quem gere as pessoas).
 const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));
@@ -114,7 +114,7 @@ function draw() {
   const nav = NAV_OF[r.name] || r.name;
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
   // No telemóvel, as páginas sem separador ficam no separador de onde se lá chega (o relatório nas Tarefas, os avisos da
-  // frota no Painel e os da conformidade nos Seguros).
+  // frota no Painel, o combustível no Histórico e os avisos da conformidade nos Seguros).
   const tab = TAB_OF[nav];
   if (tab) document.querySelectorAll(`.tabbar [data-nav="${tab}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
   const title = r.name.startsWith('frota') ? fleetTitle(r) : isLodging(r.name) ? lodgingTitle(r) : isHR(r.name) ? hrTitle(r) : isFinance(r.name) ? financeTitle(r) : r.name === 'casa' && state.house ? state.house.house.name : r.name === 'fornecedor' && state.supplier ? state.supplier.supplier.name : TITLES[r.name];

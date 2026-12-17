@@ -2,6 +2,7 @@
 import { R, html, icon, plate, km, eur, vname, fmtDate, statusOf, relText, dueText, ruleText, reminderText, taskName, SEV, TYPE_ICON, HIST_ICON , fileUrl } from './core.js';
 import { vehicleArt } from './art.js';
 import { activeVehicle, vehiclePill } from './dashboard.js';
+import { fuelSection } from './fuel.js';
 
 const ui = { photo: 0, hist: 'all', vehicleId: null };
 export function setPhoto(i) { ui.photo = i; }
@@ -62,6 +63,9 @@ export function renderVeiculo(data, settings) {
     .sort((a, b) => SEV.indexOf(a.s.key) - SEV.indexOf(b.s.key) || Math.min(a.s.left, a.s.kmLeft / 50) - Math.min(b.s.left, b.s.kmLeft / 50));
   const year = today.slice(0, 4);
   const yearOps = data.history.filter(h => h.date.startsWith(year));
+  // Os abastecimentos dos cartões contam para os custos do ano, como as operações do Histórico.
+  const yearFuel = (data.fuel?.moves || []).filter(m => m.date.startsWith(year));
+  const yearCost = (yearOps.reduce((a, h) => a + Math.round((h.cost || 0) * 100), 0) + yearFuel.reduce((a, m) => a + Math.round(m.total * 100), 0)) / 100;
   const next = ranked[0];
   const cats = ['all', ...Object.keys(R.HISTORY_CATEGORIES).filter(c => data.history.some(h => h.category === c))];
   const hist = ui.hist === 'all' ? data.history : data.history.filter(h => h.category === ui.hist);
@@ -105,7 +109,7 @@ export function renderVeiculo(data, settings) {
       <div class="card facts">
         <div class="fact"><span class="k">${icon('gauge', 'ico sm')}Quilómetros</span><span class="v">${km(v.km)}<small>${v.km_date ? `atualizado a ${fmtDate(v.km_date)} · ` : ''}<button class="link" data-action="f-update-km">Atualizar</button></small></span></div>
         <div class="fact"><span class="k">${icon('calendar', 'ico sm')}Próximo prazo</span><span class="v">${next ? taskName(next.d) : '—'}<small>${next ? `${dueText(next.d, next.s)} · ${relText(next.d, next.s)}` : 'Sem prazos registados'}</small></span></div>
-        <div class="fact"><span class="k">${icon('euro', 'ico sm')}Custos em ${year}</span><span class="v">${eur(yearOps.reduce((a, h) => a + (h.cost || 0), 0))}<small>${yearOps.length} ${yearOps.length === 1 ? 'operação' : 'operações'}</small></span></div>
+        <div class="fact"><span class="k">${icon('euro', 'ico sm')}Custos em ${year}</span><span class="v">${eur(yearCost)}<small>${yearOps.length} ${yearOps.length === 1 ? 'operação' : 'operações'}${yearFuel.length ? ` e ${yearFuel.length} ${yearFuel.length === 1 ? 'abastecimento' : 'abastecimentos'}` : ''}</small></span></div>
         <div class="fact"><span class="k">${icon('pin', 'ico sm')}Afetação</span><span class="v">${v.team || '—'}<small>${v.base || ''}</small></span></div>
         <div class="fact"><span class="k">${icon('shield', 'ico sm')}Seguro</span><span class="v">${v.insurer || '—'}<small>${v.policy_number ? `Apólice ${v.policy_number}` : ''}</small></span></div>
         <div class="fact"><span class="k">${icon('mail', 'ico sm')}Lembretes</span><span class="v">${activeVehicle(v) ? `${settings.days_before.join(' e ')} ${settings.days_before.length === 1 && settings.days_before[0] === 1 ? 'dia' : 'dias'} antes` : 'Desligados'}<small>${activeVehicle(v) ? settings.recipients : `veículo ${R.STATUSES[v.status].toLowerCase()}`}</small></span></div>
@@ -127,6 +131,7 @@ export function renderVeiculo(data, settings) {
         : html`<p class="empty">Ainda sem registos. Use "Registar operação" para compras, reparações, abastecimentos e outras despesas.</p>`}
       </div>
       <div class="stack">
+        ${fuelSection(data)}
         <div class="card">
           <div class="card-h"><h2>Características</h2><button class="btn btn-ghost btn-sm" data-action="f-edit-vehicle">${icon('pencil', 'ico sm')}Editar</button></div>
           <dl class="specs">

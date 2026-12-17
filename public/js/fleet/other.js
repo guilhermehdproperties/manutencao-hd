@@ -51,7 +51,8 @@ export function renderHistorico(o, rows) {
   return html`
     <div class="page-head"><div><span class="pill">Despesas e operações</span><h1>Histórico</h1>
       <p class="sub">${rows.length} ${rows.length === 1 ? 'registo' : 'registos'} · ${eur(total)}</p></div>
-      <div class="v-actions"><a class="btn btn-ghost" href="/api/history?${qs}">${icon('download', 'ico sm')}Exportar para Excel (CSV)</a>
+      <div class="v-actions"><a class="btn btn-ghost" href="#frota/combustivel">${icon('fuel', 'ico sm')}Combustível</a>
+      <a class="btn btn-ghost" href="/api/history?${qs}">${icon('download', 'ico sm')}Exportar para Excel (CSV)</a>
       <button class="btn btn-primary" data-action="f-new-history">${icon('plus', 'ico sm')}Registar operação</button></div></div>
     <div class="toolbar">
       <select class="inline" id="hf-vehicle" aria-label="Veículo"><option value="">Todos os veículos</option>

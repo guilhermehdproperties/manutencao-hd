@@ -117,7 +117,8 @@ export function renderPainel(o, waiting = false) {
               <span class="lab">${R.HISTORY_CATEGORIES[c.category] || c.category}</span>
               <span class="bar-track"><span class="bar" style="width:calc((100% - 84px) * ${(c.total / maxCost).toFixed(3)})"></span><span class="val">${eur0(c.total)}</span></span>
             </div>`)}</div>`
-          : html`<p style="color:var(--muted)">Ainda não há custos registados este ano. Aparecem aqui quando registar operações no histórico dos veículos.</p>`}</div>
+          : html`<p style="color:var(--muted)">Ainda não há custos registados este ano. Aparecem aqui quando registar operações no histórico dos veículos ou carregar as faturas do combustível.</p>`}
+            <p style="margin:14px 0 0"><a class="link" href="#frota/combustivel">${icon('fuel', 'ico sm')}Combustível por carro ${icon('arrow-right', 'ico sm')}</a></p></div>
         </div>
       </div>
     </div>
