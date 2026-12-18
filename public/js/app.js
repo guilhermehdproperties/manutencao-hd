@@ -39,7 +39,7 @@ const NAV_OF = {
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros',
   'rh-trabalhador': 'rh-trabalhadores', 'financas-gastos': 'financas',
 };
-const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'frota-combustivel': 'frota-historico', 'alojamentos-avisos': 'alojamentos-seguros' };
+const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'frota-combustivel': 'frota-historico', 'alojamentos-avisos': 'alojamentos-seguros', 'financas-avisos': 'financas' };
 // Área de que cada página precisa (os Alojamentos, a Conta e as Pessoas não são de nenhuma; os Alojamentos são para quem tem
 // a manutenção ou a conformidade e as Pessoas para quem gere as pessoas).
 const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));

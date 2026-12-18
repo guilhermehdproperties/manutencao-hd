@@ -9,11 +9,12 @@ import { mustArea } from '../roles.js';
 import { str, required, num, id } from '../validate.js';
 import { todayLisbon, MONTHS, addMonths } from '../../public/js/dates.js';
 import {
-  isYm, isYear, overlaps, monthLabel, rentPeriod, contractRent, sameRent, financeMonths, rentRows, commissionRows, rentTotals, payDate,
+  isYm, overlaps, monthLabel, rentPeriod, contractRent, sameRent, financeMonths, rentRows, commissionRows, rentTotals, payDate,
   COST_TYPES,
 } from '../../public/js/financas/regras.js';
-import { allHouses, contractsWithHouses, contractRents } from './data.js';
+import { allHouses, contractsWithHouses, contractRents, yearParam, periodParam } from './data.js';
 import { financeSettings, publicFinanceSettings, settingsStmts, recentLog, sendTestEmail } from './avisos.js';
+import { registerBookings, bookingMonths } from './reservas.js';
 
 const MAX_HOUSES = 60;
 const MAX_EXTRAS = 20;
@@ -28,25 +29,6 @@ function ymInput(v, label, needed = true) {
   }
   if (!isYm(v)) throw bad(`Mês inválido em ${label}.`);
   return v;
-}
-
-// Ano pedido no endereço (?ano=AAAA); sem ele, o ano atual.
-function yearParam(url) {
-  const year = url.searchParams.get('ano') || todayLisbon().slice(0, 4);
-  if (!isYear(year)) throw bad('Ano inválido.');
-  return year;
-}
-
-// Período pedido no endereço: um mês (?mes=AAAA-MM; sem ele, o mês atual) ou o ano todo (?ano=AAAA), do primeiro ao
-// último mês. A resposta leva o mês (ym) ou o ano (year).
-function periodParam(url) {
-  if (url.searchParams.has('ano')) {
-    const year = yearParam(url);
-    return { from: `${year}-01`, to: `${year}-12`, out: { year } };
-  }
-  const ym = url.searchParams.get('mes') || todayLisbon().slice(0, 7);
-  if (!isYm(ym)) throw bad('Mês inválido.');
-  return { from: ym, to: ym, out: { ym } };
 }
 
 function periodInput(b) {
@@ -73,19 +55,22 @@ const paidQuotes = (db, from, to, join) => db.all(`SELECT q.id, q.house_id, q.de
 const RENT_JOIN = 'JOIN fin_contract_houses ch ON ch.house_id = q.house_id';
 const COMMISSION_JOIN = 'JOIN fin_commission_houses ch ON ch.house_id = q.house_id';
 
-// Tudo o que as contas das casas com renda e das casas à comissão precisam, entre dois meses.
+// Tudo o que as contas das casas com renda e das casas à comissão precisam, entre dois meses (com as reservas da Avantio
+// de cada casa em cada mês).
 const rentData = (db, from, to) => Promise.all([
   contractsWithHouses(db),
   db.all('SELECT * FROM fin_rent_months WHERE ym BETWEEN ? AND ?', from, to),
   paidQuotes(db, from, to, RENT_JOIN),
-]).then(([contracts, months, quotes]) => ({ contracts, months, quotes }));
+  bookingMonths(db, from, to),
+]).then(([contracts, months, quotes, bookings]) => ({ contracts, months, quotes, bookings }));
 
 const commissionData = (db, from, to) => Promise.all([
   db.all('SELECT * FROM fin_commission_houses'),
   db.all('SELECT * FROM fin_commission_months WHERE ym BETWEEN ? AND ?', from, to),
   db.all('SELECT id, house_id, ym, description, amount FROM fin_extras WHERE ym BETWEEN ? AND ? ORDER BY ym, id', from, to),
   paidQuotes(db, from, to, COMMISSION_JOIN),
-]).then(([list, months, extras, quotes]) => ({ list, months, extras, quotes }));
+  bookingMonths(db, from, to),
+]).then(([list, months, extras, quotes, bookings]) => ({ list, months, extras, quotes, bookings }));
 
 // Gastos da frota em cada mês de um ano, como no painel da frota: o combustível (os movimentos dos cartões e as operações
 // do Histórico com a categoria combustível) e as outras operações do Histórico com custo.
@@ -208,6 +193,10 @@ const RENT_MONEY = { revenue: 'faturação', rent: 'renda', electricity: 'luz', 
 export function registerFinance(api) {
   const full = fn => ctx => { mustArea(ctx.user, 'financas'); return fn(ctx); };
   const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
+
+  /* ---------- reservas da Avantio (worker/financas/reservas.js) ---------- */
+
+  registerBookings({ get, post, put });
 
   /* ---------- painel ---------- */
 
@@ -364,9 +353,10 @@ export function registerFinance(api) {
     const saved = await db.first(`SELECT 1 AS ok FROM fin_commission_months WHERE house_id = ?1 AND ym = ?2
       UNION SELECT 1 FROM fin_extras WHERE house_id = ?1 AND ym = ?2`, h.house_id, ym);
     monthAllowed(h, ym, saved, 'Esta casa');
-    const empty = row.revenue === null && row.cleaning === null && row.notes === null && !extras.length;
-    // A percentagem do mês fica guardada com os valores (sem ela, a da casa nesse momento).
+    // A percentagem do mês fica guardada com os valores (sem ela, a da casa nesse momento). Num mês com reservas não se
+    // escreve a faturação: uma percentagem diferente da da casa também conta como valor do mês.
     const percent = row.percent ?? h.percent;
+    const empty = row.revenue === null && row.cleaning === null && row.notes === null && !extras.length && percent === h.percent;
     const stmts = [
       db.stmt('DELETE FROM fin_extras WHERE house_id = ? AND ym = ?', [h.house_id, ym]),
       empty

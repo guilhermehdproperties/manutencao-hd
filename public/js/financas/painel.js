@@ -8,13 +8,14 @@ import { periodBar, periodHref, signed, housesText } from './views.js';
 import { eur0, niceMax } from '../views-quotes.js';
 
 // Endereço de cada tipo de gasto (#financas/gastos/luz).
-export const TYPE_SLUGS = { rent: 'rendas', electricity: 'luz', water: 'agua', telecom: 'telecomunicacoes', gas: 'gas', maintenance: 'manutencao', cleaning: 'limpeza', extras: 'despesas' };
+export const TYPE_SLUGS = { rent: 'rendas', platform: 'plataformas', electricity: 'luz', water: 'agua', telecom: 'telecomunicacoes', gas: 'gas', maintenance: 'manutencao', cleaning: 'limpeza', extras: 'despesas' };
 export const TYPE_OF_SLUG = Object.fromEntries(Object.entries(TYPE_SLUGS).map(([k, v]) => [v, k]));
-export const TYPE_ICONS = { rent: 'key', electricity: 'zap', water: 'droplet', telecom: 'wifi', gas: 'flame', maintenance: 'wrench', cleaning: 'sparkles', extras: 'receipt', fuel: 'fuel', fleet: 'car', insurance: 'shield' };
+export const TYPE_ICONS = { rent: 'key', platform: 'tag', electricity: 'zap', water: 'droplet', telecom: 'wifi', gas: 'flame', maintenance: 'wrench', cleaning: 'sparkles', extras: 'receipt', fuel: 'fuel', fleet: 'car', insurance: 'shield' };
 const TYPE = Object.fromEntries(COST_TYPES.map(([key, label, from]) => [key, { key, label, from }]));
 // O que entra em cada tipo e onde se escreve (na página de cada tipo).
 const ABOUT = {
   rent: ['A renda de cada contrato de renda: a do contrato, a da época ou a escrita só para esse mês.', 'Muda-se no contrato ou na janela de cada mês, em Casas com renda.'],
+  platform: ['As comissões das plataformas (Booking, Airbnb…) das reservas das casas com renda, no mês da entrada de cada reserva.', 'Vêm das reservas da Avantio, carregadas em Reservas. Nas casas à comissão não são um gasto da HD Properties: saem da faturação antes da parte da HD.'],
   electricity: ['A luz das casas com renda, escrita em cada mês.', 'Escreve-se na janela de cada mês, em Casas com renda.'],
   water: ['A água das casas com renda, escrita em cada mês.', 'Escreve-se na janela de cada mês, em Casas com renda.'],
   telecom: ['As telecomunicações das casas com renda, escritas em cada mês.', 'Escrevem-se na janela de cada mês, em Casas com renda.'],
@@ -158,7 +159,8 @@ export function renderPainel(p, hasArea) {
             : html`<p class="fin-nochart">Aparece quando se escrever a faturação ${when}. <a class="link" href="${periodHref('financas/rendas', key, today)}">Abrir as casas com renda</a></p>`}</div></section>
       </div>
     </div>
-    <p class="big-note fin-note">Os gastos das casas são os das páginas Casas com renda e Casas à comissão. A frota conta o combustível e as outras despesas do Histórico; os seguros, os prémios pagos pela HD Properties no mês em que começa cada período.</p>`;
+    <p class="big-note fin-note">Os gastos das casas são os das páginas Casas com renda e Casas à comissão. A frota conta o combustível e as outras despesas do Histórico; os seguros, os prémios pagos pela HD Properties no mês em que começa cada período.</p>
+    <div class="fin-avisos"><a class="btn btn-ghost btn-sm" href="#financas/avisos">${icon('bell', 'ico sm')}Avisos por email (pagamento das rendas)</a></div>`;
 }
 
 /* ---------- página de um tipo de gasto ---------- */

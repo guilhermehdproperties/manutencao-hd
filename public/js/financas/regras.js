@@ -3,6 +3,7 @@
 // Os valores somam-se em cêntimos, para não aparecerem diferenças de arredondamento. Os meses escrevem-se AAAA-MM.
 import { MONTHS, diffDays, addMonths, fmtDate } from '../dates.js';
 import { paidValue } from '../stages.js';
+import { bookingSums } from './reservas.js';
 
 export const isYm = s => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 export const isYear = s => typeof s === 'string' && /^20\d{2}$/.test(s);
@@ -40,10 +41,11 @@ const cents = v => Math.round((Number(v) || 0) * 100);
 const euros = c => c / 100;
 const has = v => v !== null && v !== undefined;
 
-// Custos das casas com renda, pela ordem das colunas. A manutenção vem dos orçamentos pagos; o resto escreve-se à mão.
+// Custos das casas com renda, pela ordem das colunas. A manutenção vem dos orçamentos pagos e as comissões das plataformas
+// das reservas da Avantio; o resto escreve-se à mão.
 export const RENT_COSTS = [
-  ['rent', 'Renda'], ['electricity', 'Luz'], ['water', 'Água'], ['telecom', 'Telecomunicações'], ['gas', 'Gás'],
-  ['maintenance', 'Manutenção'], ['cleaning', 'Limpeza'],
+  ['rent', 'Renda'], ['platform', 'Comissões das plataformas'], ['electricity', 'Luz'], ['water', 'Água'], ['telecom', 'Telecomunicações'],
+  ['gas', 'Gás'], ['maintenance', 'Manutenção'], ['cleaning', 'Limpeza'],
 ];
 export const RENT_INPUTS = ['revenue', 'rent', 'electricity', 'water', 'telecom', 'gas', 'cleaning'];
 
@@ -61,6 +63,28 @@ export function paidByHouse(quotes, ym) {
 }
 
 const housesOf = (ids, names) => ids.map(id => ({ id, name: names.get(id) ?? 'Casa apagada' })).sort(byName);
+
+/* ---------- reservas da Avantio ---------- */
+
+// As reservas de um mês, por casa: { house_id → { gross, fees, n, cancelled } } (de bookings: [{ house_id, ym, gross, fees,
+// n, cancelled }], as somas do servidor). Uma casa só com cancelamentos sem nada que ficou não conta.
+function bookingsByHouse(bookings, ym) {
+  const out = new Map();
+  for (const b of bookings || []) {
+    if (b.ym !== ym || (!b.n && !cents(b.gross))) continue;
+    out.set(b.house_id, b);
+  }
+  return out;
+}
+
+// As reservas de um mês de várias casas (as de um contrato), com as contas (o IVA, a faturação sem IVA, as comissões das
+// plataformas e o que fica): null se nenhuma tiver reservas. Com reservas, a faturação do mês é a delas.
+export function houseBookings(ids, byHouse) {
+  const list = ids.map(id => byHouse.get(id)).filter(Boolean);
+  if (!list.length) return null;
+  const sum = k => euros(list.reduce((a, b) => a + cents(b[k]), 0));
+  return { n: list.reduce((a, b) => a + (Number(b.n) || 0), 0), cancelled: list.reduce((a, b) => a + (Number(b.cancelled) || 0), 0), ...bookingSums(sum('gross'), sum('fees')) };
+}
 
 /* ---------- a renda de cada contrato ---------- */
 
@@ -110,26 +134,32 @@ export function sameRent(a, b) {
 /* ---------- casas com renda ---------- */
 
 // Linhas de um mês: os contratos desse mês e os que têm valores guardados nesse mês.
-// d: { contracts (cada um com house_ids e rents), houses, months (desse mês), quotes (pagos nesse mês) }.
-// A renda é a escrita só para esse mês, se houver; senão, a do contrato. Sobra = faturação − todos os custos.
+// d: { contracts (cada um com house_ids e rents), houses, months (desse mês), quotes (pagos nesse mês), bookings (as
+// reservas de cada casa em cada mês) }.
+// A renda é a escrita só para esse mês, se houver; senão, a do contrato. Com reservas carregadas das casas do contrato
+// nesse mês, a faturação é a delas (sem IVA) e as comissões das plataformas contam nos custos; sem reservas, a faturação
+// é a escrita à mão. Sobra = faturação − todos os custos.
 export function rentRows(d, ym) {
   const saved = new Map(d.months.filter(m => m.ym === ym).map(m => [m.contract_id, m]));
   const paid = paidByHouse(d.quotes, ym);
+  const booked = bookingsByHouse(d.bookings, ym);
   const names = new Map(d.houses.map(h => [h.id, h.name]));
   return d.contracts.filter(c => covers(c, ym) || saved.has(c.id)).map(c => {
     const row = saved.get(c.id) || null;
     const quotes = c.house_ids.flatMap(id => paid.get(id)?.quotes || []).sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)) || a.id - b.id);
     const base = contractRent(c, ym);
+    const bookings = houseBookings(c.house_ids, booked);
     const v = {
-      revenue: row?.revenue ?? null,
+      revenue: bookings ? bookings.revenue : row?.revenue ?? null,
       rent: row?.rent ?? base.rent,
+      platform: bookings ? bookings.fees : null,
       electricity: row?.electricity ?? null, water: row?.water ?? null, telecom: row?.telecom ?? null, gas: row?.gas ?? null,
       maintenance: euros(c.house_ids.reduce((a, id) => a + (paid.get(id)?.cents || 0), 0)),
       cleaning: row?.cleaning ?? null,
     };
     const costs = RENT_COSTS.reduce((a, [k]) => a + cents(v[k]), 0);
     return {
-      c, ym, name: c.name, row, houses: housesOf(c.house_ids, names), quotes, ...v,
+      c, ym, name: c.name, row, houses: housesOf(c.house_ids, names), quotes, bookings, ...v,
       // De onde vem a renda deste mês: a do contrato ('fixa'), a da época ('epoca') ou um valor só deste mês ('mes').
       rentKind: has(row?.rent) && (!has(base.rent) || cents(row.rent) !== cents(base.rent)) ? 'mes' : base.seasonal ? 'epoca' : 'fixa',
       costs: euros(costs), left: euros(cents(v.revenue) - costs), filled: has(v.revenue),
@@ -151,8 +181,11 @@ export function rentTotals(rows) {
 export const hdShare = (revenue, percent) => euros(Math.round((cents(revenue) * (Number(percent) || 0)) / 100));
 
 // Linhas de um mês: as casas à comissão nesse mês e as que têm valores guardados nesse mês.
-// d: { list (casas à comissão), houses, months e extras (desse mês), quotes (pagos nesse mês) }.
-// A percentagem é a desse mês, se foi guardada; senão, a atual da casa.
+// d: { list (casas à comissão), houses, months e extras (desse mês), quotes (pagos nesse mês), bookings (as reservas de
+// cada casa em cada mês) }.
+// A percentagem é a desse mês, se foi guardada; senão, a atual da casa. Com reservas carregadas da casa nesse mês, a
+// faturação é a delas (sem IVA) e a parte da HD Properties conta sobre a faturação menos as comissões das plataformas;
+// sem reservas, a faturação é a escrita à mão.
 export function commissionRows(d, ym) {
   const saved = new Map(d.months.filter(m => m.ym === ym).map(m => [m.house_id, m]));
   const extras = new Map();
@@ -160,13 +193,17 @@ export function commissionRows(d, ym) {
   const listed = new Map(d.list.map(h => [h.house_id, h]));
   const names = new Map(d.houses.map(h => [h.id, h.name]));
   const paid = paidByHouse(d.quotes, ym);
+  const booked = bookingsByHouse(d.bookings, ym);
   const ids = new Set([...d.list.filter(h => covers(h, ym)).map(h => h.house_id), ...saved.keys(), ...extras.keys()]);
   return [...ids].map(id => {
     const h = listed.get(id) || null, row = saved.get(id) || null, ex = extras.get(id) || [];
     const percent = row?.percent ?? h?.percent ?? null;
-    const revenue = row?.revenue ?? null;
+    const bookings = houseBookings([id], booked);
+    const revenue = bookings ? bookings.revenue : row?.revenue ?? null;
+    const platform = bookings ? bookings.fees : null;
     return {
-      id, ym, name: names.get(id) ?? 'Casa apagada', h, row, percent, revenue, hd: hdShare(revenue, percent),
+      id, ym, name: names.get(id) ?? 'Casa apagada', h, row, percent, revenue, platform, bookings,
+      hd: hdShare(euros(cents(revenue) - cents(platform)), percent),
       cleaning: row?.cleaning ?? null, maintenance: euros(paid.get(id)?.cents || 0), quotes: paid.get(id)?.quotes || [],
       extras: ex, extrasTotal: euros(ex.reduce((a, e) => a + cents(e.amount), 0)), filled: has(revenue),
       // Despesas da casa nesse mês: limpeza, manutenção e despesas diversas.
@@ -177,7 +214,7 @@ export function commissionRows(d, ym) {
 
 export function commissionTotals(rows) {
   const t = { count: rows.length, filled: rows.filter(r => r.filled).length };
-  for (const k of ['revenue', 'hd', 'cleaning', 'maintenance', 'extrasTotal', 'costs']) t[k] = euros(rows.reduce((a, r) => a + cents(r[k]), 0));
+  for (const k of ['revenue', 'platform', 'hd', 'cleaning', 'maintenance', 'extrasTotal', 'costs']) t[k] = euros(rows.reduce((a, r) => a + cents(r[k]), 0));
   return t;
 }
 
@@ -216,7 +253,8 @@ export function rentYearRows(d, months) {
     return {
       c: last.c, name: last.name, houses: last.houses, ...s,
       revenue: s.filled ? sumOf(s.filledRows, 'revenue') : null,
-      rent: sumOf(ms, 'rent'), rentMissing: ms.filter(r => !has(r.rent)).length,
+      rent: sumOf(ms, 'rent'), rentMissing: ms.filter(r => !has(r.rent)).length, platform: sumWritten(ms, 'platform'),
+      bookingMonths: ms.filter(r => r.bookings).length,
       electricity: sumWritten(ms, 'electricity'), water: sumWritten(ms, 'water'), telecom: sumWritten(ms, 'telecom'), gas: sumWritten(ms, 'gas'),
       maintenance: sumOf(ms, 'maintenance'), quotes: ms.flatMap(r => r.quotes), cleaning: sumWritten(ms, 'cleaning'),
       costs: sumOf(ms, 'costs'), left: sumOf(s.filledRows, 'left'),
@@ -233,7 +271,8 @@ export function commissionYearRows(d, months) {
     const low = pcts.length ? Math.min(...pcts) : null, high = pcts.length ? Math.max(...pcts) : null;
     return {
       id: last.id, name: last.name, h: last.h, ...s,
-      revenue: s.filled ? sumOf(s.filledRows, 'revenue') : null, hd: sumOf(s.filledRows, 'hd'),
+      revenue: s.filled ? sumOf(s.filledRows, 'revenue') : null, hd: sumOf(s.filledRows, 'hd'), platform: sumWritten(ms, 'platform'),
+      bookingMonths: ms.filter(r => r.bookings).length,
       // Percentagem: a de todos os meses ou, se mudou durante o ano, a mais baixa e a mais alta.
       percent: low === high ? low : null, percentRange: low === high ? null : [low, high],
       cleaning: sumWritten(ms, 'cleaning'), maintenance: sumOf(ms, 'maintenance'), quotes: ms.flatMap(r => r.quotes),
@@ -278,10 +317,12 @@ const extraText = (e, year) => `${e.description}${year ? ` (${shortMonth(e.ym)})
 export function commissionCsv(rows, { year = false } = {}) {
   const t = commissionTotals(rows);
   return sheet([
-    ['Casa', ...(year ? YEAR_HEAD : []), 'Faturação', '% HD Properties', 'Parte da HD Properties', 'Limpeza', 'Manutenção', 'Despesas diversas', 'Descrição das despesas diversas'],
-    ...rows.map(r => [r.name, ...yearCols(year, r), money(r.revenue), pctCell(r), r.filled ? money(r.hd) : '', money(r.cleaning), money(r.maintenance),
-      r.extras.length ? money(r.extrasTotal) : '', r.extras.map(e => extraText(e, year)).join('; ')]),
-    ['Total', ...yearCols(year, year ? yearCounts(rows) : null), money(t.revenue), '', money(t.hd), money(t.cleaning), money(t.maintenance), money(t.extrasTotal), ''],
+    ['Casa', ...(year ? YEAR_HEAD : []), 'Faturação', 'Comissões das plataformas', '% HD Properties', 'Parte da HD Properties', 'Limpeza', 'Manutenção',
+      'Despesas diversas', 'Descrição das despesas diversas'],
+    ...rows.map(r => [r.name, ...yearCols(year, r), money(r.revenue), money(r.platform), pctCell(r), r.filled ? money(r.hd) : '', money(r.cleaning),
+      money(r.maintenance), r.extras.length ? money(r.extrasTotal) : '', r.extras.map(e => extraText(e, year)).join('; ')]),
+    ['Total', ...yearCols(year, year ? yearCounts(rows) : null), money(t.revenue), money(t.platform), '', money(t.hd), money(t.cleaning), money(t.maintenance),
+      money(t.extrasTotal), ''],
   ]);
 }
 
@@ -292,6 +333,7 @@ export function commissionCsv(rows, { year = false } = {}) {
 // das casas pagos pela HD Properties (no mês em que começa o período da apólice).
 export const COST_TYPES = [
   ['rent', 'Rendas', 'Casas com renda'],
+  ['platform', 'Comissões das plataformas', 'Reservas das casas com renda'],
   ['electricity', 'Luz', 'Casas com renda'],
   ['water', 'Água', 'Casas com renda'],
   ['telecom', 'Telecomunicações', 'Casas com renda'],
@@ -304,9 +346,10 @@ export const COST_TYPES = [
   ['insurance', 'Seguros das casas', 'Prémios pagos pela HD Properties'],
 ];
 const TYPE_KEYS = COST_TYPES.map(([k]) => k);
-// Os que têm página nas Finanças (os outros abrem a página da frota ou dos seguros).
-export const FINANCE_TYPES = ['rent', 'electricity', 'water', 'telecom', 'gas', 'maintenance', 'cleaning', 'extras'];
-const RENT_ONLY = ['rent', 'electricity', 'water', 'telecom', 'gas'];
+// Os que têm página nas Finanças (os outros abrem a página da frota ou dos seguros). As comissões das plataformas só são
+// um gasto da HD Properties nas casas com renda (nas casas à comissão saem da faturação, antes da parte da HD).
+export const FINANCE_TYPES = ['rent', 'platform', 'electricity', 'water', 'telecom', 'gas', 'maintenance', 'cleaning', 'extras'];
+const RENT_ONLY = ['rent', 'platform', 'electricity', 'water', 'telecom', 'gas'];
 
 // Contas de cada mês, para o painel. d (o ano todo): { houses, rent: { contracts, months, quotes }, commission: { list,
 // months, extras, quotes }, fleet: [{ ym, type: 'fuel' ou 'fleet', total }], insurance: [{ ym, total }] }.
@@ -319,7 +362,7 @@ export function financeMonths(d, months) {
     const rent = rentRows(rentData, ym), com = commissionRows(comData, ym);
     const rt = rentTotals(rent), ct = commissionTotals(com);
     const c = {
-      rent: cents(rt.rent), electricity: cents(rt.electricity), water: cents(rt.water), telecom: cents(rt.telecom), gas: cents(rt.gas),
+      rent: cents(rt.rent), platform: cents(rt.platform), electricity: cents(rt.electricity), water: cents(rt.water), telecom: cents(rt.telecom), gas: cents(rt.gas),
       maintenance: cents(rt.maintenance) + cents(ct.maintenance), cleaning: cents(rt.cleaning) + cents(ct.cleaning), extras: cents(ct.extrasTotal),
       fuel: other(d.fleet, ym, 'fuel'), fleet: other(d.fleet, ym, 'fleet'), insurance: other(d.insurance, ym),
     };

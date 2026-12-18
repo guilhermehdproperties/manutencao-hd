@@ -4,6 +4,7 @@
 import { html, icon, eur, plural, norm, highlight, field } from '../core.js';
 import { addMonths } from '../dates.js';
 import { monthLabel, monthName, spanText, RENT_COSTS, rentTotals, commissionTotals, yearCounts, noticeLabel } from './regras.js';
+import { VAT } from './reservas.js';
 import { renderAvisos, avisoNotice, fromHour } from '../views-avisos.js';
 import { daysText, TEST_MARK } from '../avisos.js';
 
@@ -69,12 +70,17 @@ function missing(rows, d, one, many) {
   return t ? html`<span class="st warn">Falta a faturação ${t === 1 ? `de 1 ${one}` : `de ${t} ${many}`}</span>` : '';
 }
 
-// Faturação de uma linha. No ano: a soma dos meses com faturação e os meses que faltam.
+// Faturação de uma linha. No ano: a soma dos meses com faturação e os meses que faltam. Num mês com reservas da Avantio,
+// quantas são (a faturação vem delas).
 function revenueCell(r) {
   if (!r.filled) return html`<span class="st warn">Por preencher</span>`;
   if (r.complete === false) return html`${eur(r.revenue)}<small class="fin-miss">faltam ${monthsWord(r.months - r.filledMonths)}</small>`;
+  if (r.bookings) return html`${eur(r.revenue)}<small class="fin-count" title="Faturação das reservas da Avantio, sem IVA">${plural(r.bookings.n, 'reserva', 'reservas')}</small>`;
   return eur(r.revenue);
 }
+
+// Nomes curtos das colunas dos custos.
+const SHORT = { telecom: 'Telecom.', platform: 'Plataformas' };
 
 // Linha de baixo do nome no ano: os meses que contam, se forem menos do que os do período (o contrato começou ou acabou a meio).
 const yearMonthsText = (r, total) => (r.months < total ? monthsWord(r.months) : '');
@@ -109,7 +115,7 @@ function rentTable(rows, q, total) {
   const t = rentTotals(rows);
   const year = Boolean(rows[0]?.monthRows);
   return html`<div class="table-wrap" style="border-top:0"><table class="data fin-table">
-    <thead><tr><th scope="col">Contrato</th><th scope="col">Faturação</th>${RENT_COSTS.map(([, label]) => html`<th scope="col">${label === 'Telecomunicações' ? 'Telecom.' : label}</th>`)}<th scope="col">Sobra</th></tr></thead>
+    <thead><tr><th scope="col">Contrato</th><th scope="col">Faturação</th>${RENT_COSTS.map(([k, label]) => html`<th scope="col"${SHORT[k] ? html` title="${label}"` : ''}>${SHORT[k] || label}</th>`)}<th scope="col">Sobra</th></tr></thead>
     <tbody>${rows.map(r => {
       const small = joinSmall(housesText(r), year ? yearMonthsText(r, total) : '');
       return html`<tr class="fin-row${(year ? r.complete : r.filled) ? '' : ' is-pending'}" data-action="${year ? 'fin-rent-year' : 'fin-rent'}" data-id="${r.c.id}">
@@ -171,7 +177,7 @@ export function renderRents(f) {
   return html`${head('Casas com renda', sub, 'financas/rendas', d)}
     <div class="kpis fin-kpis">
       <div class="kpi"><span>Faturação</span><b class="num">${eur(t.revenue)}</b><small>${filledText}</small></div>
-      <div class="kpi"><span>Custos</span><b class="num">${eur(t.costs)}</b><small>Renda, contas, manutenção e limpeza</small></div>
+      <div class="kpi"><span>Custos</span><b class="num">${eur(t.costs)}</b><small>${t.platform ? 'Renda, plataformas, contas, manutenção e limpeza' : 'Renda, contas, manutenção e limpeza'}</small></div>
       <div class="kpi hero"><span>Sobra</span><b class="num${t.filled && t.left < 0 ? ' fin-neg' : ''}">${t.filled ? eur(t.left) : '—'}</b><small>${leftText}</small></div>
     </div>
     <div class="toolbar">
@@ -185,7 +191,7 @@ export function renderRents(f) {
     <div id="finResults">${rows.length ? rentResults(rows, q, f.months?.length) : html`<div class="empty-big"><p>${empty}</p></div>`}</div>
     <p class="big-note fin-note">${d.year
       ? 'O ano é a soma dos meses, tal como aparecem na página de cada mês; a sobra só conta os meses com a faturação escrita. Toque num contrato para ver os meses e preencher cada um.'
-      : 'A renda de cada contrato é a mesma todos os meses; ficam marcados os meses de época (outra renda nesses meses, todos os anos) e os valores escritos só para um mês. A manutenção são os orçamentos pagos nesse mês nas casas do contrato.'}</p>`;
+      : 'A renda de cada contrato é a mesma todos os meses; ficam marcados os meses de época (outra renda nesses meses, todos os anos) e os valores escritos só para um mês. A manutenção são os orçamentos pagos nesse mês nas casas do contrato. Com reservas da Avantio carregadas nesse mês, a faturação vem delas (sem IVA) e as comissões das plataformas contam nos custos.'}</p>`;
 }
 
 /* ---------- casas à comissão ---------- */
@@ -196,12 +202,13 @@ function commissionTable(rows, q, total) {
   const t = commissionTotals(rows);
   const year = Boolean(rows[0]?.monthRows);
   return html`<div class="table-wrap" style="border-top:0"><table class="data fin-table">
-    <thead><tr><th scope="col">Casa</th><th scope="col">Faturação</th><th scope="col">%</th><th scope="col">Parte da HD</th><th scope="col">Limpeza</th><th scope="col">Manutenção</th><th scope="col">Despesas diversas</th></tr></thead>
+    <thead><tr><th scope="col">Casa</th><th scope="col">Faturação</th><th scope="col" title="Comissões das plataformas">Plataformas</th><th scope="col">%</th><th scope="col">Parte da HD</th><th scope="col">Limpeza</th><th scope="col">Manutenção</th><th scope="col">Despesas diversas</th></tr></thead>
     <tbody>${rows.map(r => {
       const small = year ? yearMonthsText(r, total) : '';
       return html`<tr class="fin-row${(year ? r.complete : r.filled) ? '' : ' is-pending'}" data-action="${year ? 'fin-com-year' : 'fin-com'}" data-id="${r.id}">
       <th scope="row"><button class="fin-name" type="button">${highlight(r.name, q)}</button>${small ? html`<small>${small}</small>` : ''}</th>
       <td>${revenueCell(r)}</td>
+      <td>${cellMoney(r.platform)}</td>
       <td>${pctCell(r)}</td>
       <td>${r.filled ? html`<b>${eur(r.hd)}</b>` : dash}</td>
       <td>${cellMoney(r.cleaning)}</td>
@@ -209,7 +216,7 @@ function commissionTable(rows, q, total) {
       <td>${r.extras.length ? html`<span title="${r.extras.map(e => `${e.description}: ${eur(e.amount)}`).join('\n')}">${eur(r.extrasTotal)}<small class="fin-count">${plural(r.extras.length, 'despesa', 'despesas')}</small></span>` : dash}</td>
     </tr>`;
     })}</tbody>
-    ${rows.length > 1 ? html`<tfoot><tr><th scope="row">Total</th><td>${eur(t.revenue)}</td><td></td><td>${eur(t.hd)}</td><td>${eur(t.cleaning)}</td><td>${eur(t.maintenance)}</td><td>${eur(t.extrasTotal)}</td></tr></tfoot>` : ''}
+    ${rows.length > 1 ? html`<tfoot><tr><th scope="row">Total</th><td>${eur(t.revenue)}</td><td>${eur(t.platform)}</td><td></td><td>${eur(t.hd)}</td><td>${eur(t.cleaning)}</td><td>${eur(t.maintenance)}</td><td>${eur(t.extrasTotal)}</td></tr></tfoot>` : ''}
   </table></div>`;
 }
 
@@ -222,6 +229,7 @@ function commissionCard(r, q, total) {
     ${small ? html`<span class="ac-s">${small}</span>` : ''}
     <span class="fin-lines">
       <span>Faturação</span><b>${r.filled ? eur(r.revenue) : '—'}</b>
+      ${r.platform ? html`<span>Comissões das plataformas</span><b>${eur(r.platform)}</b>` : ''}
       <span>Parte da HD (${pctCell(r)})</span><b>${r.filled ? eur(r.hd) : '—'}</b>
       <span>Limpeza, manutenção e despesas</span><b>${eur(r.costs)}</b>
     </span>
@@ -253,7 +261,7 @@ export function renderCommission(f) {
   return html`${head('Casas à comissão', sub, 'financas/comissao', d)}
     <div class="kpis fin-kpis">
       <div class="kpi"><span>Faturação</span><b class="num">${eur(t.revenue)}</b><small>${filledText}</small></div>
-      <div class="kpi hero"><span>Parte da HD Properties</span><b class="num">${eur(t.hd)}</b><small>${d.year ? 'A faturação de cada mês vezes a percentagem desse mês' : 'A faturação vezes a percentagem de cada casa'}</small></div>
+      <div class="kpi hero"><span>Parte da HD Properties</span><b class="num">${eur(t.hd)}</b><small>${t.platform ? 'A faturação menos as comissões das plataformas, vezes a percentagem' : d.year ? 'A faturação de cada mês vezes a percentagem desse mês' : 'A faturação vezes a percentagem de cada casa'}</small></div>
       <div class="kpi"><span>Limpeza, manutenção e despesas</span><b class="num">${eur(t.costs)}</b><small>${d.year ? `Das casas, em ${d.year}` : 'Das casas, neste mês'}</small></div>
     </div>
     <div class="toolbar">
@@ -267,7 +275,7 @@ export function renderCommission(f) {
     <div id="finResults">${rows.length ? commissionResults(rows, q, f.months?.length) : html`<div class="empty-big"><p>${empty}</p></div>`}</div>
     <p class="big-note fin-note">${d.year
       ? 'O ano é a soma dos meses, tal como aparecem na página de cada mês (a parte da HD Properties de cada mês com a percentagem desse mês). Toque numa casa para ver os meses e preencher cada um.'
-      : 'A percentagem de cada mês fica guardada com os valores desse mês: se a percentagem da casa mudar, os meses já preenchidos não mudam. A manutenção são os orçamentos pagos nesse mês na casa.'}</p>`;
+      : 'A percentagem de cada mês fica guardada com os valores desse mês: se a percentagem da casa mudar, os meses já preenchidos não mudam. A manutenção são os orçamentos pagos nesse mês na casa. Com reservas da Avantio carregadas nesse mês, a faturação vem delas (sem IVA) e a parte da HD Properties conta sobre a faturação menos as comissões das plataformas.'}</p>`;
 }
 
 /* ---------- janela do ano de um contrato ou de uma casa ---------- */
@@ -286,6 +294,21 @@ export function yearList(rows, heads, total) {
 /* ---------- janelas: partes comuns ---------- */
 
 // Manutenção do mês (só de leitura): os orçamentos pagos, com o fornecedor, o trabalho e a casa.
+// As reservas da Avantio de um mês, na janela desse mês: a faturação vem delas (não se escreve à mão).
+export function bookingsBox(b, ym, many) {
+  const what = [plural(b.n, 'reserva', 'reservas'), b.cancelled ? plural(b.cancelled, 'cancelada', 'canceladas') : ''].filter(Boolean).join(' e ');
+  return html`<div class="field full"><span class="fin-label">Faturação, das reservas da Avantio</span>
+    <div class="fin-auto">
+      <b>${eur(b.revenue)}</b>
+      <ul>
+        <li><span>${what}: valor com a limpeza e o IVA</span><b>${eur(b.gross)}</b></li>
+        <li><span>IVA (${VAT}%, também sobre a limpeza)</span><b>${eur(b.vat)}</b></li>
+        <li><span>Comissões das plataformas</span><b>${eur(b.fees)}</b></li>
+      </ul>
+      <small>Das reservas com entrada neste mês${many ? ' nas casas do contrato' : ''} (das canceladas, o que ficou). Muda-se carregando outra vez os ficheiros da Avantio, em <a href="#financas/reservas/${ym}">Reservas</a>.</small>
+    </div></div>`;
+}
+
 export function maintenanceBox(quotes, total, names, many) {
   return html`<div class="field full"><span class="fin-label">Manutenção</span>
     <div class="fin-auto">

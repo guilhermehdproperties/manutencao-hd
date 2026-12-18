@@ -1271,6 +1271,7 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-table th small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
 .fin-table .fin-count{display:block;font-size:11.5px;color:var(--muted)}
 .fin-note{margin-top:14px}
+.fin-avisos{margin-top:12px}
 .fin-open{all:unset;cursor:pointer;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .fin-open::after{content:"";position:absolute;inset:0} /* o cartão todo abre o mês */
 .fin-lines{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:13px;color:var(--ink-2)}
@@ -1296,6 +1297,78 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-season{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .fin-season .field input{padding:0 8px}
 .fin-danger{color:var(--crit-ink)}
+/* Finanças: reservas da Avantio (página Reservas e o carregamento dos ficheiros) */
+.bk-h2{font-size:15px;font-weight:700;margin:22px 0 8px}
+.bk-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.bk-noplace{color:var(--warn-ink) !important}
+.bk-warn{border-color:var(--warn-line);background:var(--warn-wash);padding:14px 16px;margin:0 0 14px}
+.bk-warn-h{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start}
+.bk-warn-h > .ico{color:var(--warn-ink);margin-top:2px}
+.bk-warn-h p{margin:2px 0 0;font-size:13px;color:var(--ink-2)}
+.bk-mini{list-style:none;margin:10px 0 0 30px;padding:0;display:grid;gap:3px;font-size:13px}
+.bk-mini li{display:flex;justify-content:space-between;gap:12px}
+.bk-mini b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bk-loaded{padding:14px 16px;margin-top:18px}
+.bk-months{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.bk-months .tag{text-decoration:none}
+.bk-months .tag.is-on{background:var(--brand-wash);border-color:var(--brand-line);color:var(--brand-ink)}
+.bk-imports{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px;font-size:13px}
+.bk-imports small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.bk-names{padding:12px 16px;margin-top:14px}
+.bk-names summary{cursor:pointer;font-size:14px}
+.bk-names .hint{display:block;margin:8px 0;font-size:12.5px;color:var(--muted)}
+.bk-namelist{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px}
+.bk-namelist button{all:unset;cursor:pointer;display:grid;gap:2px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+.bk-namelist button:hover{background:var(--sand)}
+.bk-namelist button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.bk-namelist small{color:var(--muted);font-size:12px}
+.bk-pick{display:grid;justify-items:center;gap:8px;text-align:center;padding:26px 16px;border:1.5px dashed var(--line-2);border-radius:var(--r-lg);background:var(--sand);cursor:pointer}
+.bk-pick:hover,.bk-pick.over{border-color:var(--brand);background:var(--brand-wash)}
+.bk-pick b{font-size:15px}
+.bk-pick small{color:var(--muted);font-size:12.5px;max-width:52ch}
+.bk-pick-ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--brand-wash);color:var(--brand-ink)}
+.bk-sum{display:grid;gap:8px;font-size:14px}
+.bk-totals{margin-top:2px}
+.bk-note{display:flex;gap:6px;align-items:flex-start;color:var(--warn-ink);font-size:13px}
+.bk-note .ico{flex:none;margin-top:2px}
+.bk-h4{margin:16px 0 8px}
+.bk-files{list-style:none;margin:0;padding:0;display:grid;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.bk-files li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px}
+.bk-files li:first-child{border-top:0}
+.bk-files li span{overflow-wrap:anywhere}
+.bk-files li small{grid-column:1 / -1;color:var(--muted);font-size:12px}
+.bk-files li.bad small{color:var(--crit-ink)}
+.bk-picks{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.bk-picks li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px;align-items:center;padding-top:10px;border-top:1px solid var(--line)}
+.bk-picks li:first-child{border-top:0;padding-top:0}
+.bk-picks label b{display:block;font-size:13.5px;overflow-wrap:anywhere}
+.bk-picks label small{color:var(--muted);font-size:12px}
+.bk-picks select{width:100%;height:42px;padding:0 10px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);font-size:15px}
+.bk-picks select:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-wash)}
+.bk-auto{margin-top:14px;font-size:13px}
+.bk-auto summary{cursor:pointer;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+.bk-listwrap{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.bk-list{font-size:13px}
+.bk-list td{white-space:nowrap}
+.bk-list tr.is-cancelled td{color:var(--muted)}
+.bk-rows{list-style:none;margin:0;padding:0}
+.bk-rows li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bk-rows li:last-child{border-bottom:0}
+.bk-rows li small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.bk-rows li.is-cancelled b{color:var(--muted)}
+.bk-rows-v{text-align:right;white-space:nowrap}
+@media (max-width:1100px){
+  .bk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:860px){
+  .bk-warn-h{grid-template-columns:auto minmax(0,1fr)}
+  .bk-warn-h .btn{grid-column:1 / -1;justify-self:start}
+  .bk-mini{margin-left:0}
+  .bk-picks li{grid-template-columns:1fr}
+  /* No telemóvel: o que fica primeiro, a toda a largura; a faturação e as comissões lado a lado; as canceladas por baixo. */
+  .fin-kpis.bk-kpis .kpi.hero{order:-1}
+  .fin-kpis.bk-kpis .kpi:nth-child(3){grid-column:1/-1}
+}
 /* Mês ou ano: [Mês | Ano], as setas e o botão para voltar ao mês (ou ao ano) atual. */
 .fin-seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
 .fin-seg a{display:inline-flex;align-items:center;height:30px;padding:0 14px;border-radius:999px;font-size:13.5px;font-weight:600;color:var(--muted);text-decoration:none}

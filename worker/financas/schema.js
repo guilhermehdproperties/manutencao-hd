@@ -97,4 +97,61 @@ export const FIN_SCHEMA = [
   `CREATE INDEX IF NOT EXISTS fin_log_key ON fin_log(due_date, step, channel, status)`,
   `CREATE INDEX IF NOT EXISTS fin_commission_months_ym ON fin_commission_months(ym)`,
   `CREATE INDEX IF NOT EXISTS fin_rent_months_ym ON fin_rent_months(ym)`,
+  // Reservas da Avantio, carregadas dos ficheiros «Reservas e comissões por portal» e «Cancelamentos» (uma linha por
+  // referência da reserva; um ficheiro carregado outra vez atualiza as que já lá estão). Só o que as contas precisam:
+  // nunca os nomes dos clientes e dos hóspedes. name: o alojamento como vem na Avantio (a casa vem de fin_booking_names);
+  // checkin: o dia da entrada (a reserva conta nesse mês); platform: o agente ou intermediário (vazio: reserva direta);
+  // rent e rent_vat: o aluguer sem e com IVA (no ficheiro, iguais); commission: a taxa da plataforma; pending: o «Pendente
+  // de pagamento pela agência» (o aluguer mais a limpeza, enquanto não está pago); gross: o valor da reserva antes da taxa,
+  // com a limpeza e o IVA (bookingGross em public/js/financas/reservas.js; as contas tiram-lhe o IVA).
+  // Cancelada (cancelled: o dia do cancelamento): amount, o valor da reserva; paid, o que o hóspede pagou; penalty, a
+  // penalização prevista; refunded, o que se devolveu (negativo); kept, o que ficou (o «Balanço»).
+  `CREATE TABLE IF NOT EXISTS fin_bookings (
+    ref TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    checkin TEXT NOT NULL,
+    checkout TEXT,
+    platform TEXT NOT NULL DEFAULT '',
+    rent REAL,
+    rent_vat REAL,
+    commission REAL,
+    pending REAL,
+    gross REAL,
+    cancelled TEXT,
+    booked TEXT,
+    amount REAL,
+    paid REAL,
+    penalty REAL,
+    refunded REAL,
+    kept REAL,
+    import_id TEXT,
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS fin_bookings_checkin ON fin_bookings(checkin)`,
+  `CREATE INDEX IF NOT EXISTS fin_bookings_name ON fin_bookings(name)`,
+  // A casa de cada alojamento da Avantio, escolhida uma vez e lembrada nos carregamentos seguintes. ignored: não é uma casa
+  // da HD Properties (as reservas ficam guardadas, mas não contam). how: como se fez a correspondência ('igual', 'comeca' e
+  // 'base' são automáticas; 'escolha', alguém escolheu).
+  `CREATE TABLE IF NOT EXISTS fin_booking_names (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    house_id INTEGER REFERENCES houses(id),
+    ignored INTEGER NOT NULL DEFAULT 0,
+    how TEXT,
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS fin_booking_names_house ON fin_booking_names(house_id)`,
+  // Cada carregamento: os ficheiros (nome, tipo e quantas linhas), o que entrou e o que mudou.
+  `CREATE TABLE IF NOT EXISTS fin_booking_imports (
+    id TEXT PRIMARY KEY,
+    files TEXT NOT NULL,
+    added INTEGER NOT NULL DEFAULT 0,
+    changed INTEGER NOT NULL DEFAULT 0,
+    cancelled INTEGER NOT NULL DEFAULT 0,
+    first_day TEXT,
+    last_day TEXT,
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ];

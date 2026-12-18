@@ -54,7 +54,8 @@ const NAVS = {
     ['financas', 'financas', 'dash', 'Painel'],
     ['financas-rendas', 'financas/rendas', 'key', 'Casas com renda', { short: 'Rendas' }],
     ['financas-comissao', 'financas/comissao', 'tag', 'Casas à comissão', { short: 'Comissões' }],
-    ['financas-avisos', 'financas/avisos', 'bell', 'Avisos'],
+    ['financas-reservas', 'financas/reservas', 'calendar', 'Reservas'],
+    ['financas-avisos', 'financas/avisos', 'bell', 'Avisos', { tab: false }],
   ],
 };
 

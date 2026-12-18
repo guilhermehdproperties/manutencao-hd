@@ -134,16 +134,16 @@ test('folhas para o Excel: vírgula decimal, totais e as despesas diversas descr
     quotes: [],
   };
   const rent = rentCsv(rentRows(d, '2026-05')).replace('\ufeff', '').split('\r\n');
-  assert.equal(rent[0], '"Contrato";"Casas";"Faturação";"Renda";"Luz";"Água";"Telecomunicações";"Gás";"Manutenção";"Limpeza";"Sobra"');
-  assert.equal(rent[1], '"Bloco ""Teste""";"Casa do Rio, Casa do Vale";"2500,50";"1000,00";"50,00";"";"";"";"0,00";"";"1450,50"');
-  assert.equal(rent[2], '"Total";"";"2500,50";"1000,00";"50,00";"0,00";"0,00";"0,00";"0,00";"0,00";"1450,50"');
+  assert.equal(rent[0], '"Contrato";"Casas";"Faturação";"Renda";"Comissões das plataformas";"Luz";"Água";"Telecomunicações";"Gás";"Manutenção";"Limpeza";"Sobra"');
+  assert.equal(rent[1], '"Bloco ""Teste""";"Casa do Rio, Casa do Vale";"2500,50";"1000,00";"";"50,00";"";"";"";"0,00";"";"1450,50"');
+  assert.equal(rent[2], '"Total";"";"2500,50";"1000,00";"0,00";"50,00";"0,00";"0,00";"0,00";"0,00";"0,00";"1450,50"');
   const c = {
     houses: H, list: [{ house_id: 2, percent: 22.5, from_ym: '2026-01', to_ym: null }],
     months: [{ house_id: 2, ym: '2026-05', revenue: 1000, percent: 22.5, cleaning: 60 }],
     extras: [{ id: 1, house_id: 2, ym: '2026-05', description: 'Pilhas', amount: 4.5 }], quotes: [],
   };
   const com = commissionCsv(commissionRows(c, '2026-05')).replace('\ufeff', '').split('\r\n');
-  assert.equal(com[1], '"Casa do Rio";"1000,00";"22,5";"225,00";"60,00";"0,00";"4,50";"Pilhas: 4,50 €"');
+  assert.equal(com[1], '"Casa do Rio";"1000,00";"";"22,5";"225,00";"60,00";"0,00";"4,50";"Pilhas: 4,50 €"');
 });
 
 test('lembrete das rendas: nos dias de aviso antes do dia de pagamento; depois do dia, nada', () => {

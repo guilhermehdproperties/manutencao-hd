@@ -1,6 +1,6 @@
 // Finanças (para quem tem esta área): o painel (#financas) com os gastos de todos os tipos e a página de cada tipo
-// (#financas/gastos/luz), #financas/rendas e #financas/comissao, e #financas/avisos (lembrete do pagamento das rendas, a
-// mesma página das outras áreas). O painel, os gastos e as casas mostram um mês ou o ano todo, com o período no fim do
+// (#financas/gastos/luz), #financas/rendas e #financas/comissao, #financas/reservas (as reservas da Avantio:
+// ./reservas-page.js) e #financas/avisos (lembrete do pagamento das rendas, a mesma página das outras áreas). O painel, os gastos e as casas mostram um mês ou o ano todo, com o período no fim do
 // endereço (#financas/rendas/2026-11, #financas/rendas/2026; sem período, o mês atual). Os dados vêm de /api/financas;
 // os botões têm o prefixo "fin-".
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural, eur, norm, parseNum } from '../core.js';
@@ -9,8 +9,9 @@ import {
   isYm, isYear, monthLabel, yearMonths, periodText, overlaps, rentRows, commissionRows, rentYearRows, commissionYearRows, hdShare, rentCsv, commissionCsv,
   contractRent, seasonGroups, monthsText, COST_TYPES, financeMonths, financeSummary,
 } from './regras.js';
-import { renderRents, renderCommission, rentResults, commissionResults, rentMatches, commissionMatches, maintenanceBox, pctText, renderSettings, yearList, signed, housesText } from './views.js';
+import { renderRents, renderCommission, rentResults, commissionResults, rentMatches, commissionMatches, maintenanceBox, bookingsBox, pctText, renderSettings, yearList, signed, housesText } from './views.js';
 import { renderPainel, renderCostType, TYPE_OF_SLUG } from './painel.js';
+import { loadBookings, renderBookings, bookingActions, bookingsInput, initBookings } from './reservas-page.js';
 
 // route: a página aberta; d e rows: os dados e as linhas das casas com renda ou à comissão (de um mês ou, com months, do
 // ano); p: o painel; pending: o contrato ou a casa para abrir depois de mudar de página (vindo do painel).
@@ -27,12 +28,14 @@ const PERIOD = '(20\\d{2}(?:-(?:0[1-9]|1[0-2]))?)';
 const ROUTE_PAINEL = new RegExp(`^financas(?:/${PERIOD})?$`);
 const ROUTE_CASAS = new RegExp(`^financas/(rendas|comissao)(?:/${PERIOD})?$`);
 const ROUTE_GASTOS = new RegExp(`^financas/gastos/([a-z]+)(?:/${PERIOD})?$`);
+const ROUTE_RESERVAS = new RegExp(`^financas/reservas(?:/${PERIOD})?$`);
 const periodFrom = s => (isYear(s) ? { year: s } : isYm(s) ? { ym: s } : null);
 
 export function parseFinanceRoute(h) {
   if (h === 'financas/avisos') return { name: 'financas-avisos', id: null };
   let m;
   if ((m = h.match(ROUTE_PAINEL))) return { name: 'financas', id: m[1] || null, period: periodFrom(m[1]) };
+  if ((m = h.match(ROUTE_RESERVAS))) return { name: 'financas-reservas', id: m[1] || null, period: periodFrom(m[1]) };
   if ((m = h.match(ROUTE_CASAS))) return { name: m[1] === 'comissao' ? 'financas-comissao' : 'financas-rendas', id: m[2] || null, period: periodFrom(m[2]) };
   if ((m = h.match(ROUTE_GASTOS)) && TYPE_OF_SLUG[m[1]]) {
     return { name: 'financas-gastos', id: m[2] ? `${m[1]}/${m[2]}` : m[1], type: TYPE_OF_SLUG[m[1]], period: periodFrom(m[2]) };
@@ -60,6 +63,7 @@ async function painelData(period) {
 
 export async function loadFinance(r) {
   if (r.name === 'financas-avisos') { fin.route = r; fin.settings = await api('/financas/definicoes'); return; }
+  if (r.name === 'financas-reservas') { const same = fin.route.name === r.name; fin.route = r; await loadBookings(r, same); return; }
   if (!isHouses(r)) { fin.route = r; fin.p = await painelData(r.period); return; }
   // A pesquisa fica ao mudar de mês ou de ano, mas não ao mudar de página.
   if (r.name !== fin.route.name) fin.q = '';
@@ -77,6 +81,7 @@ export async function loadFinance(r) {
 
 export function drawFinance(r) {
   if (r.name === 'financas-avisos') return renderSettings(fin.settings);
+  if (r.name === 'financas-reservas') return renderBookings();
   if (r.name === 'financas') return renderPainel(fin.p, hasArea);
   if (r.name === 'financas-gastos') return renderCostType(fin.p, r.type);
   return kind(r) === 'comissao' ? renderCommission(fin) : renderRents(fin);
@@ -86,6 +91,7 @@ const TYPE_LABEL = Object.fromEntries(COST_TYPES.map(([k, label]) => [k, label])
 
 export function financeTitle(r) {
   if (r.name === 'financas-avisos') return 'Avisos das Finanças';
+  if (r.name === 'financas-reservas') return 'Reservas · Finanças';
   if (r.name === 'financas') return 'Painel das Finanças';
   if (r.name === 'financas-gastos') return `${TYPE_LABEL[r.type]} · Finanças`;
   return kind(r) === 'comissao' ? 'Casas à comissão' : 'Casas com renda';
@@ -109,6 +115,7 @@ export function financeAfterShow() {
 /* ---------- pesquisa (só se volta a desenhar a lista, para o teclado não fechar no telemóvel) ---------- */
 
 export function financeInput(e) {
+  if (bookingsInput(e)) return true;
   if (e.target.id !== 'finSearch') return false;
   fin.q = e.target.value;
   const box = document.getElementById('finResults');
@@ -188,7 +195,7 @@ function rentForm(r, ctx = {}) {
     <form class="modal-b" id="finRentForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
-        ${moneyField('Faturação (€)', 'revenue', r.row?.revenue, { full: true, hint: 'O que as casas deste contrato faturaram neste mês.' })}
+        ${r.bookings ? bookingsBox(r.bookings, ym, r.houses.length > 1) : moneyField('Faturação (€)', 'revenue', r.row?.revenue, { full: true, hint: 'O que as casas deste contrato faturaram neste mês.' })}
         ${moneyField('Renda (€)', 'rent', r.rent, { full: true, hint: rentHint })}
         ${moneyField('Luz (€)', 'electricity', r.row?.electricity)}
         ${moneyField('Água (€)', 'water', r.row?.water)}
@@ -203,11 +210,12 @@ function rentForm(r, ctx = {}) {
     ${footer('finSave', 'Guardar', html`<button class="btn btn-ghost left" type="button" id="finContract">${icon('pencil', 'ico sm')}Alterar contrato</button>
       ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">${inYear ? 'Guardar e abrir o mês seguinte' : 'Guardar e abrir o seguinte'}</button>` : ''}`, inYear)}`, { submit: () => save(), wide: true });
   const form = m.querySelector('#finRentForm');
-  // Quanto sobra, à medida que se escreve.
+  // Quanto sobra, à medida que se escreve (com reservas, a faturação e as comissões das plataformas vêm delas).
   const sum = () => {
-    const v = k => { const n = parseNum(form.elements[k].value); return Number.isNaN(n) ? 0 : n || 0; };
-    const costs = Math.round(['rent', 'electricity', 'water', 'telecom', 'gas', 'cleaning'].reduce((a, k) => a + v(k) * 100, 0) + r.maintenance * 100) / 100;
-    const left = Math.round((v('revenue') - costs) * 100) / 100;
+    const v = k => { const n = parseNum(form.elements[k]?.value ?? ''); return Number.isNaN(n) ? 0 : n || 0; };
+    const costs = Math.round(['rent', 'electricity', 'water', 'telecom', 'gas', 'cleaning'].reduce((a, k) => a + v(k) * 100, 0)
+      + r.maintenance * 100 + (r.bookings ? r.bookings.fees * 100 : 0)) / 100;
+    const left = Math.round(((r.bookings ? r.bookings.revenue : v('revenue')) - costs) * 100) / 100;
     m.querySelector('#finSum').innerHTML = String(html`Custos: <b>${eur(costs)}</b> · Sobra: <b class="${left < 0 ? 'fin-neg' : ''}">${eur(left)}</b>`);
   };
   form.addEventListener('input', sum);
@@ -218,6 +226,8 @@ function rentForm(r, ctx = {}) {
     const btn = m.querySelector(openNext ? '#finSaveNext' : '#finSave');
     try {
       const body = readForm(form, NUMS);
+      // Com reservas, a faturação não está na janela: fica a que tinha sido escrita à mão (não conta enquanto houver reservas).
+      if (r.bookings) body.revenue = r.row?.revenue ?? null;
       await busy(btn, async () => {
         const res = await api(`/financas/rendas/${c.id}/${ym}`, { method: 'PUT', body });
         closeModal();
@@ -380,8 +390,9 @@ function commissionForm(r, ctx = {}) {
     <form class="modal-b" id="finComForm" novalidate>
       <div class="form-error" hidden></div>
       <div class="form-grid">
-        ${moneyField('Faturação (€)', 'revenue', r.revenue, { hint: 'O que a casa faturou neste mês.' })}
-        ${field('Percentagem da HD Properties (%)', 'percent', { value: numText(r.percent), attrs: 'inputmode="decimal" autocomplete="off"', hint: pctHint })}
+        ${r.bookings ? '' : moneyField('Faturação (€)', 'revenue', r.revenue, { hint: 'O que a casa faturou neste mês.' })}
+        ${field('Percentagem da HD Properties (%)', 'percent', { value: numText(r.percent), attrs: 'inputmode="decimal" autocomplete="off"', hint: pctHint, full: Boolean(r.bookings) })}
+        ${r.bookings ? bookingsBox(r.bookings, ym, false) : ''}
         ${moneyField('Limpeza (€)', 'cleaning', r.cleaning, { full: true })}
         ${maintenanceBox(r.quotes, r.maintenance, names, false)}
       </div>
@@ -395,9 +406,11 @@ function commissionForm(r, ctx = {}) {
     ${footer('finSave', 'Guardar', html`${r.h ? html`<button class="btn btn-ghost left" type="button" id="finComEdit">${icon('pencil', 'ico sm')}Alterar casa</button>` : ''}
       ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">${inYear ? 'Guardar e abrir o mês seguinte' : 'Guardar e abrir a seguinte'}</button>` : ''}`, inYear)}`, { submit: () => save(), wide: true });
   const form = m.querySelector('#finComForm'), box = m.querySelector('#finExtras');
+  // Com reservas, a parte da HD Properties conta sobre a faturação menos as comissões das plataformas.
   const sum = () => {
-    const v = k => { const n = parseNum(form.elements[k].value); return Number.isNaN(n) ? 0 : n || 0; };
-    m.querySelector('#finSum').innerHTML = String(html`Parte da HD Properties: <b>${eur(hdShare(v('revenue'), v('percent')))}</b>`);
+    const v = k => { const n = parseNum(form.elements[k]?.value ?? ''); return Number.isNaN(n) ? 0 : n || 0; };
+    const base = r.bookings ? Math.round((r.bookings.revenue - r.bookings.fees) * 100) / 100 : v('revenue');
+    m.querySelector('#finSum').innerHTML = String(html`${r.bookings ? html`Faturação menos as comissões: <b>${eur(base)}</b> · ` : ''}Parte da HD Properties: <b>${eur(hdShare(base, v('percent')))}</b>`);
   };
   form.addEventListener('input', sum);
   sum();
@@ -412,6 +425,7 @@ function commissionForm(r, ctx = {}) {
     const btn = m.querySelector(openNext ? '#finSaveNext' : '#finSave');
     try {
       const body = readForm(form, ['revenue', 'percent', 'cleaning']);
+      if (r.bookings) body.revenue = r.row?.revenue ?? null; // a escrita à mão fica (não conta enquanto houver reservas)
       delete body.ex_description; delete body.ex_amount;
       body.extras = [...box.querySelectorAll('.fin-extra')].map((line, i) => {
         const description = line.querySelector('[name=ex_description]').value.trim();
@@ -517,6 +531,7 @@ function commissionHouseForm(h = null) {
 /* ---------- botões ---------- */
 
 export const financeActions = {
+  ...bookingActions,
   'fin-rent': el => { const r = fin.rows.find(x => x.c.id === Number(el.dataset.id)); if (r) rentForm(r); },
   'fin-com': el => { const r = fin.rows.find(x => x.id === Number(el.dataset.id)); if (r) commissionForm(r); },
   'fin-rent-year': el => rentYear(Number(el.dataset.id)),
@@ -541,5 +556,6 @@ export const financeActions = {
 // opts.hasArea(area): se a pessoa tem uma área (o painel só leva à frota e aos seguros quem tem essas áreas).
 export function initFinance(showFn, opts = {}) {
   show = showFn;
+  initBookings(showFn);
   if (opts.hasArea) hasArea = opts.hasArea;
 }

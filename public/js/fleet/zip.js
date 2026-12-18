@@ -10,7 +10,8 @@ async function inflate(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-// Os ficheiros cujo nome passa no filtro, como [{ name, data }] (name sem as pastas). Os do macOS ("__MACOSX/", "._x") ficam de fora.
+// Os ficheiros cujo nome passa no filtro, como [{ name, path, data }] (name sem as pastas; path com elas). Os do macOS
+// ("__MACOSX/", "._x") ficam de fora.
 export async function filesInZip(buf, keep = () => true) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let end = -1;
@@ -37,8 +38,8 @@ export async function filesInZip(buf, keep = () => true) {
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     if (start + size > buf.length) throw new ZipError('O ZIP está incompleto.');
     const raw = buf.subarray(start, start + size);
-    if (method === 0) out.push({ name, data: raw.slice() });
-    else if (method === 8) out.push({ name, data: await inflate(raw) });
+    if (method === 0) out.push({ name, path, data: raw.slice() });
+    else if (method === 8) out.push({ name, path, data: await inflate(raw) });
     else throw new ZipError(`O ficheiro ${name} do ZIP está comprimido de uma forma que a aplicação não conhece.`);
   }
   return out;
