@@ -1,12 +1,17 @@
 // Finanças (só com acesso a esta área): casas com renda (contratos de renda, cada um com uma ou mais casas) e casas à
-// comissão, com os valores de cada mês, e os lembretes do pagamento das rendas (página Avisos, como nas outras áreas). As contas fazem-se com public/js/financas/regras.js (no browser e nos testes);
-// a manutenção de cada mês são os orçamentos pagos nesse mês das casas (não se escreve aqui).
+// comissão, com os valores de cada mês (as páginas mostram um mês ou o ano todo), o painel (os gastos de todos os tipos,
+// também os da frota e os prémios dos seguros das casas) e os lembretes do pagamento das rendas (página Avisos, como nas
+// outras áreas). As contas fazem-se com public/js/financas/regras.js (no browser e nos testes); a manutenção de cada mês
+// são os orçamentos pagos nesse mês das casas (não se escreve aqui).
 // Uma casa está num só contrato de renda e nunca está, no mesmo mês, num contrato de renda e à comissão.
 import { json, body, bad, notFound } from '../http.js';
 import { mustArea } from '../roles.js';
 import { str, required, num, id } from '../validate.js';
-import { todayLisbon, MONTHS } from '../../public/js/dates.js';
-import { isYm, overlaps, monthLabel, rentPeriod, contractRent, sameRent } from '../../public/js/financas/regras.js';
+import { todayLisbon, MONTHS, addMonths } from '../../public/js/dates.js';
+import {
+  isYm, isYear, overlaps, monthLabel, rentPeriod, contractRent, sameRent, financeMonths, rentRows, commissionRows, rentTotals, payDate,
+  COST_TYPES,
+} from '../../public/js/financas/regras.js';
 import { allHouses, contractsWithHouses, contractRents } from './data.js';
 import { financeSettings, publicFinanceSettings, settingsStmts, recentLog, sendTestEmail } from './avisos.js';
 
@@ -25,11 +30,23 @@ function ymInput(v, label, needed = true) {
   return v;
 }
 
-// Mês pedido no endereço (?mes=AAAA-MM); sem ele, o mês atual.
-function monthParam(url) {
+// Ano pedido no endereço (?ano=AAAA); sem ele, o ano atual.
+function yearParam(url) {
+  const year = url.searchParams.get('ano') || todayLisbon().slice(0, 4);
+  if (!isYear(year)) throw bad('Ano inválido.');
+  return year;
+}
+
+// Período pedido no endereço: um mês (?mes=AAAA-MM; sem ele, o mês atual) ou o ano todo (?ano=AAAA), do primeiro ao
+// último mês. A resposta leva o mês (ym) ou o ano (year).
+function periodParam(url) {
+  if (url.searchParams.has('ano')) {
+    const year = yearParam(url);
+    return { from: `${year}-01`, to: `${year}-12`, out: { year } };
+  }
   const ym = url.searchParams.get('mes') || todayLisbon().slice(0, 7);
   if (!isYm(ym)) throw bad('Mês inválido.');
-  return ym;
+  return { from: ym, to: ym, out: { ym } };
 }
 
 function periodInput(b) {
@@ -48,11 +65,61 @@ function percentInput(v, needed = true) {
   return p;
 }
 
-// Orçamentos pagos num mês (com o valor final, se houver) das casas de uma lista (os contratos ou as casas à comissão).
-const paidQuotes = (db, ym, join) => db.all(`SELECT q.id, q.house_id, q.description, COALESCE(s.name, q.supplier) AS supplier_name,
+// Orçamentos pagos entre dois meses (com o valor final, se houver) das casas de uma lista (os contratos ou as casas à comissão).
+const paidQuotes = (db, from, to, join) => db.all(`SELECT q.id, q.house_id, q.description, COALESCE(s.name, q.supplier) AS supplier_name,
     q.amount, q.final_amount, q.paid_at
   FROM quotes q ${join} LEFT JOIN suppliers s ON s.id = q.supplier_id
-  WHERE q.status = 'pago' AND q.paid_at BETWEEN ? AND ? ORDER BY q.paid_at, q.id`, `${ym}-01`, `${ym}-31`);
+  WHERE q.status = 'pago' AND q.paid_at BETWEEN ? AND ? ORDER BY q.paid_at, q.id`, `${from}-01`, `${to}-31`);
+const RENT_JOIN = 'JOIN fin_contract_houses ch ON ch.house_id = q.house_id';
+const COMMISSION_JOIN = 'JOIN fin_commission_houses ch ON ch.house_id = q.house_id';
+
+// Tudo o que as contas das casas com renda e das casas à comissão precisam, entre dois meses.
+const rentData = (db, from, to) => Promise.all([
+  contractsWithHouses(db),
+  db.all('SELECT * FROM fin_rent_months WHERE ym BETWEEN ? AND ?', from, to),
+  paidQuotes(db, from, to, RENT_JOIN),
+]).then(([contracts, months, quotes]) => ({ contracts, months, quotes }));
+
+const commissionData = (db, from, to) => Promise.all([
+  db.all('SELECT * FROM fin_commission_houses'),
+  db.all('SELECT * FROM fin_commission_months WHERE ym BETWEEN ? AND ?', from, to),
+  db.all('SELECT id, house_id, ym, description, amount FROM fin_extras WHERE ym BETWEEN ? AND ? ORDER BY ym, id', from, to),
+  paidQuotes(db, from, to, COMMISSION_JOIN),
+]).then(([list, months, extras, quotes]) => ({ list, months, extras, quotes }));
+
+// Gastos da frota em cada mês de um ano, como no painel da frota: o combustível (os movimentos dos cartões e as operações
+// do Histórico com a categoria combustível) e as outras operações do Histórico com custo.
+const fleetMonths = (db, year) => db.all(`SELECT substr(date, 1, 7) AS ym, CASE WHEN category = 'combustivel' THEN 'fuel' ELSE 'fleet' END AS type, SUM(cost) AS total
+    FROM vehicle_history WHERE date BETWEEN ?1 AND ?2 AND cost > 0 GROUP BY 1, 2
+  UNION ALL SELECT substr(date, 1, 7), 'fuel', SUM(total) FROM fleet_fuel WHERE date BETWEEN ?1 AND ?2 GROUP BY 1`, `${year}-01-01`, `${year}-12-31`);
+
+// Prémios dos seguros das casas pagos pela HD Properties, no mês em que começa cada período (o atual de cada apólice e os
+// das renovações registadas), como nos custos dos seguros.
+const insuranceMonths = (db, year) => db.all(`SELECT substr(start_date, 1, 7) AS ym, SUM(premium) AS total FROM (
+    SELECT start_date, premium, payer FROM insurance_policies UNION ALL SELECT start_date, premium, payer FROM insurance_renewals
+  ) WHERE premium IS NOT NULL AND payer <> 'proprietario' AND start_date BETWEEN ? AND ? GROUP BY 1`, `${year}-01-01`, `${year}-12-31`);
+
+// Resumo para a página inicial: os gastos do mês atual (todos os tipos, como no painel), a faturação do mês anterior por
+// preencher e o próximo pagamento das rendas (o dia e o total das rendas desse mês).
+export async function financeHome(db, env, today) {
+  const ym = today.slice(0, 7), prev = addMonths(ym, -1), year = today.slice(0, 4);
+  const s = await financeSettings(db, env);
+  const due = payDate(ym, s.pay_day) >= today ? ym : addMonths(ym, 1);
+  const [houses, rent, commission, fleet, insurance] = await Promise.all([
+    allHouses(db), rentData(db, prev, due), commissionData(db, prev, ym), fleetMonths(db, year), insuranceMonths(db, year),
+  ]);
+  const [month] = financeMonths({ houses, rent, commission, fleet, insurance }, [ym]);
+  const before = { rent: rentRows({ ...rent, houses }, prev), com: commissionRows({ ...commission, houses }, prev) };
+  const pay = rentRows({ ...rent, houses }, due);
+  // Os 3 maiores gastos do mês (dos tipos com algum gasto).
+  const types = COST_TYPES.map(([key, label]) => ({ key, label, total: month.types[key] })).filter(t => t.total > 0)
+    .sort((a, b) => b.total - a.total).slice(0, 3);
+  return {
+    ym, total: month.total, types,
+    prev: { ym: prev, rentMissing: before.rent.filter(r => !r.filled).length, rentCount: before.rent.length, comMissing: before.com.filter(r => !r.filled).length, comCount: before.com.length },
+    pay: { ym: due, date: payDate(due, s.pay_day), total: rentTotals(pay).rent, count: pay.filter(r => r.rent).length, missing: pay.filter(r => r.rent === null).length },
+  };
+}
 
 const houseName = async (db, hid) => (await db.first('SELECT name FROM houses WHERE id = ?', hid))?.name || 'Uma das casas';
 
@@ -142,20 +209,30 @@ export function registerFinance(api) {
   const full = fn => ctx => { mustArea(ctx.user, 'financas'); return fn(ctx); };
   const [get, post, put, del] = ['get', 'post', 'put', 'delete'].map(m => (path, fn) => api[m](path, full(fn)));
 
+  /* ---------- painel ---------- */
+
+  // O ano todo (o painel mostra um mês ou o ano, e os gastos de cada mês do ano): as casas com renda e as casas à comissão
+  // (os mesmos dados das páginas de cada uma), os gastos da frota e os prémios dos seguros das casas.
+  get('/api/financas/painel', async ({ db, url }) => {
+    const year = yearParam(url);
+    const [houses, rent, commission, fleet, insurance] = await Promise.all([
+      allHouses(db), rentData(db, `${year}-01`, `${year}-12`), commissionData(db, `${year}-01`, `${year}-12`),
+      fleetMonths(db, year), insuranceMonths(db, year),
+    ]);
+    return json({ today: todayLisbon(), year, houses, rent, commission, fleet, insurance });
+  });
+
   /* ---------- casas com renda ---------- */
 
-  // Tudo o que a página de um mês precisa: os contratos (com as casas), as casas (para escolher e para os nomes), os valores
-  // desse mês, os orçamentos pagos nesse mês das casas com renda e os meses das casas à comissão (para não as repetir).
+  // Tudo o que a página de um mês (ou do ano) precisa: os contratos (com as casas), as casas (para escolher e para os nomes),
+  // os valores desses meses, os orçamentos pagos nesses meses das casas com renda e os meses das casas à comissão (para não
+  // as repetir).
   get('/api/financas/rendas', async ({ db, url }) => {
-    const ym = monthParam(url);
-    const [contracts, houses, months, quotes, commission] = await Promise.all([
-      contractsWithHouses(db),
-      allHouses(db),
-      db.all('SELECT * FROM fin_rent_months WHERE ym = ?', ym),
-      paidQuotes(db, ym, 'JOIN fin_contract_houses ch ON ch.house_id = q.house_id'),
-      db.all('SELECT house_id, from_ym, to_ym FROM fin_commission_houses'),
+    const p = periodParam(url);
+    const [houses, rent, commission] = await Promise.all([
+      allHouses(db), rentData(db, p.from, p.to), db.all('SELECT house_id, from_ym, to_ym FROM fin_commission_houses'),
     ]);
-    return json({ today: todayLisbon(), ym, contracts, houses, months, quotes, commission });
+    return json({ today: todayLisbon(), ...p.out, houses, ...rent, commission });
   });
 
   post('/api/financas/contratos', async ({ db, req, user }) => {
@@ -226,19 +303,15 @@ export function registerFinance(api) {
 
   /* ---------- casas à comissão ---------- */
 
-  // Tudo o que a página de um mês precisa: as casas à comissão, as casas (para escolher e para os nomes), os valores e as
-  // despesas diversas desse mês, os orçamentos pagos nesse mês dessas casas e os meses das casas com renda.
+  // Tudo o que a página de um mês (ou do ano) precisa: as casas à comissão, as casas (para escolher e para os nomes), os
+  // valores e as despesas diversas desses meses, os orçamentos pagos nesses meses dessas casas e os meses das casas com renda.
   get('/api/financas/comissao', async ({ db, url }) => {
-    const ym = monthParam(url);
-    const [list, houses, months, extras, quotes, rented] = await Promise.all([
-      db.all('SELECT * FROM fin_commission_houses'),
-      allHouses(db),
-      db.all('SELECT * FROM fin_commission_months WHERE ym = ?', ym),
-      db.all('SELECT id, house_id, ym, description, amount FROM fin_extras WHERE ym = ? ORDER BY id', ym),
-      paidQuotes(db, ym, 'JOIN fin_commission_houses ch ON ch.house_id = q.house_id'),
+    const p = periodParam(url);
+    const [houses, com, rented] = await Promise.all([
+      allHouses(db), commissionData(db, p.from, p.to),
       db.all(`SELECT ch.house_id, c.name, c.from_ym, c.to_ym FROM fin_contract_houses ch JOIN fin_contracts c ON c.id = ch.contract_id`),
     ]);
-    return json({ today: todayLisbon(), ym, list, houses, months, extras, quotes, rented });
+    return json({ today: todayLisbon(), ...p.out, houses, ...com, rented });
   });
 
   post('/api/financas/comissao', async ({ db, req, user }) => {

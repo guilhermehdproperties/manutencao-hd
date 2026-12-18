@@ -2,7 +2,7 @@
 import { R, html, icon, plate, km, eur0, vname, fmtDate, longDate, statusOf, relText, dueText, ruleText, taskName, GROUPS, SEV, TYPE_ICON , fileUrl } from './core.js';
 import { vehicleArt } from './art.js';
 
-export const activeVehicle = v => v.status === 'ativo' || v.status === 'oficina';
+export const { activeVehicle } = R;
 
 // Prazos abertos de veículos em uso, com o estado calculado, do mais urgente para o menos urgente.
 export function rankDeadlines(deadlines, vehicles, today) {

@@ -11,8 +11,9 @@ import { parseFleetRoute, loadFleet, drawFleet, fleetTitle, updateBell, fleetAct
 import { insuranceActions, insuranceInput, insuranceChange, initInsurance } from './seguros/app.js';
 import { isLodging, parseLodgingRoute, fullRouteOf, loadLodging, drawLodging, lodgingTitle, lodgingActions, lodgingInput, lodgingChange, initLodging } from './alojamentos/app.js';
 import { isHR, parseHRRoute, loadHR, drawHR, hrTitle, hrActions, hrInput, hrChange, initHR } from './rh/app.js';
-import { isFinance, parseFinanceRoute, loadFinance, drawFinance, financeTitle, financeActions, financeInput, initFinance } from './financas/app.js';
+import { isFinance, parseFinanceRoute, loadFinance, drawFinance, financeTitle, financeActions, financeInput, financeAfterShow, initFinance } from './financas/app.js';
 import { avisosActions, avisosSubmit, initAvisos } from './views-avisos.js';
+import { renderHome } from './inicio.js';
 import { renderQuotes, quoteResults, renderSuppliers, supplierCards, renderSupplier, renderSpending } from './views-quotes.js';
 import { openTaskForm, openTaskDetail, openHouseForm, openPersonForm, openInviteModal, openPasswordForm } from './forms.js';
 import { openQuoteForm, openQuoteDetail, openSupplierForm, STAGE_FORMS } from './forms-quotes.js';
@@ -28,23 +29,23 @@ const state = {
   push: null, flash: null, flashQuote: null, flashHouse: null, loadedAt: 0,
 };
 
-const PAGES = ['calendario', 'tarefas', 'orcamentos', 'fornecedores', 'casas', 'pessoas', 'conta', 'boas-vindas'];
+const PAGES = ['inicio', 'calendario', 'tarefas', 'orcamentos', 'fornecedores', 'casas', 'pessoas', 'conta', 'boas-vindas'];
 const ADMIN_ONLY = ['relatorio', 'gastos'];
-const TITLES = { calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Alojamentos', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
+const TITLES = { inicio: 'Início', calendario: 'Calendário', tarefas: 'Tarefas', orcamentos: 'Orçamentos', fornecedores: 'Fornecedores', gastos: 'Gastos', casas: 'Alojamentos', pessoas: 'Pessoas', conta: 'Conta', 'boas-vindas': 'Conta', relatorio: 'Relatório' };
 // Páginas que ficam debaixo de outro separador da barra de navegação.
 const NAV_OF = {
   casa: 'casas', 'boas-vindas': 'conta', fornecedores: 'orcamentos', fornecedor: 'orcamentos', gastos: 'orcamentos', 'frota-veiculo': 'frota-veiculos',
   'alojamentos-casa': 'alojamentos-casas', 'alojamentos-item': 'alojamentos-verificar', 'verificacoes-item': 'verificacoes',
   'alojamentos-apolices': 'alojamentos-seguros', 'alojamentos-apolice': 'alojamentos-seguros', 'alojamentos-custos': 'alojamentos-seguros',
-  'rh-trabalhador': 'rh-trabalhadores',
+  'rh-trabalhador': 'rh-trabalhadores', 'financas-gastos': 'financas',
 };
 const TAB_OF = { relatorio: 'tarefas', 'frota-avisos': 'frota', 'frota-combustivel': 'frota-historico', 'alojamentos-avisos': 'alojamentos-seguros' };
 // Área de que cada página precisa (os Alojamentos, a Conta e as Pessoas não são de nenhuma; os Alojamentos são para quem tem
 // a manutenção ou a conformidade e as Pessoas para quem gere as pessoas).
 const areaFor = name => (APP_PAGES.includes(name) ? null : areaOf(name));
-// Página de entrada: a da primeira área da conta (o calendário ou, sem a manutenção, o painel da primeira área).
+// Área de partida (até se escolher uma) e página de entrada: a página inicial, a mesma para todos.
 const homeArea = () => areasFor(state)[0] || 'manutencao';
-const home = () => AREAS[homeArea()].home;
+const home = () => 'inicio';
 
 function parseRoute() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -59,7 +60,7 @@ function parseRoute() {
   if ((m = h.match(/^fornecedor-(\d+)$/))) return { name: 'fornecedor', id: Number(m[1]) };
   if ((m = h.match(/^gastos(?:-(\d{4}))?$/))) return { name: 'gastos', id: m[1] ? Number(m[1]) : null };
   if ((m = h.match(/^relatorio(?:-(\d{4}-(?:0[1-9]|1[0-2])))?$/))) return { name: 'relatorio', id: m[1] || null };
-  return { name: PAGES.includes(h) ? h : 'calendario' };
+  return { name: PAGES.includes(h) ? h : 'inicio' };
 }
 
 const byPerson = (a, b) => (b.active - a.active) || compareText(a.name, b.name);
@@ -86,6 +87,7 @@ async function load(route) {
   if (isLodging(route.name)) return loadLodging(route);
   if (isHR(route.name)) return loadHR(route);
   if (isFinance(route.name)) return loadFinance(route);
+  if (route.name === 'inicio') { state.home = await api('/inicio'); return; }
   const who = state.isAdmin && state.person ? `&user=${state.person}` : '';
   if (route.name === 'calendario') {
     const weeks = monthWeeks(state.month);
@@ -105,11 +107,12 @@ async function load(route) {
 function draw() {
   const r = state.route;
   const out = r.name.startsWith('frota') ? drawFleet(r) : isLodging(r.name) ? drawLodging(r) : isHR(r.name) ? drawHR(r) : isFinance(r.name) ? drawFinance(r) : {
-    calendario: renderCalendar, tarefas: renderTasks, orcamentos: renderQuotes, fornecedores: renderSuppliers, fornecedor: renderSupplier, gastos: renderSpending,
+    inicio: renderHome, calendario: renderCalendar, tarefas: renderTasks, orcamentos: renderQuotes, fornecedores: renderSuppliers, fornecedor: renderSupplier, gastos: renderSpending,
     casas: renderHouses, casa: renderHouse, pessoas: renderPeople, conta: s => renderAccount(s), 'boas-vindas': s => renderAccount(s, true), relatorio: renderReport,
   }[r.name](state);
   view.innerHTML = String(out);
-  drawChrome(areaOf(r.name, state.area || homeArea()));
+  // Na página inicial (e nas páginas fora das áreas abertas a partir dela), sem os separadores de nenhuma área.
+  drawChrome(r.name === 'inicio' ? 'inicio' : areaOf(r.name, state.area || homeArea()));
   updateBell();
   const nav = NAV_OF[r.name] || r.name;
   document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
@@ -123,7 +126,9 @@ function draw() {
 }
 
 // Cabeçalho e barra de separadores da área atual (só mudam quando se muda de área ou de acessos), com a Conta e as Pessoas.
+// area 'inicio': a página inicial, sem os separadores nem o botão de nenhuma área.
 function drawChrome(area) {
+  const start = area === 'inicio';
   const key = JSON.stringify([area, [...state.areas], state.isAdmin, state.managesPeople, state.me.user.name, state.me.user.color]);
   if (key === state.chrome) return;
   state.chrome = key;
@@ -134,14 +139,15 @@ function drawChrome(area) {
   const many = areasFor(state).length > 1;
   document.body.classList.toggle('has-areas', many);
   document.body.dataset.area = area;
+  document.body.classList.toggle('home-page', start);
   document.querySelectorAll('[data-areas]').forEach(el => { el.innerHTML = many ? String(areaTabs(state, area, el.classList.contains('compact'))) : ''; });
-  document.getElementById('areaName').textContent = AREAS[area].label;
-  document.getElementById('brand').setAttribute('href', `#${AREAS[area].home}`);
-  document.getElementById('nav').innerHTML = String(navLinks(state, area));
+  document.getElementById('areaName').textContent = start ? 'Início' : AREAS[area].label;
+  document.getElementById('brand').setAttribute('href', '#inicio');
+  document.getElementById('nav').innerHTML = start ? '' : String(navLinks(state, area));
   const tabbar = document.getElementById('tabbar');
-  tabbar.innerHTML = String(navLinks(state, area, true));
-  tabbar.style.setProperty('--tabs', tabbar.children.length);
-  document.getElementById('topActions').innerHTML = String(topActions(area));
+  tabbar.innerHTML = start ? '' : String(navLinks(state, area, true));
+  tabbar.style.setProperty('--tabs', tabbar.children.length || 1);
+  document.getElementById('topActions').innerHTML = start ? '' : String(topActions(area));
 }
 
 // Cada mudança de página tem um número: se, entretanto, se abriu outra página, a resposta atrasada da anterior já não desenha nada.
@@ -187,9 +193,11 @@ async function show({ keepScroll = false, noLoad = false } = {}) {
     if (changed && !keepScroll) window.scrollTo(0, 0);
     if (task) openTaskDetail(state, state.monthTasks.find(t => t.id === task.id) || task, after);
     if (quote) openQuoteDetail(state, quote, after);
+    // Nas Finanças, um contrato ou uma casa escolhidos no painel abrem-se por cima da página.
+    if (isFinance(state.route.name)) financeAfterShow();
   } catch (err) {
     if (seq !== showSeq) return;
-    view.innerHTML = String(html`<div class="empty-big" style="margin-top:24px">${icon('alert')}<h2>Não foi possível abrir esta página</h2><p>${err.message}</p><a class="btn btn-ghost" href="#${home()}">${state.maintenance ? 'Voltar ao calendário' : 'Voltar ao painel'}</a></div>`);
+    view.innerHTML = String(html`<div class="empty-big" style="margin-top:24px">${icon('alert')}<h2>Não foi possível abrir esta página</h2><p>${err.message}</p><a class="btn btn-ghost" href="#${home()}">Voltar ao início</a></div>`);
   } finally {
     if (seq === showSeq) view.style.opacity = '';
   }
@@ -378,7 +386,7 @@ for (const more of [fleetActions, insuranceActions, lodgingActions, hrActions, f
 initFleet(show);
 initInsurance(show);
 initHR(show);
-initFinance(show);
+initFinance(show, { hasArea: a => state.areas.has(a) });
 initAvisos(show);
 initLodging(show, { route: () => state.route, houseChecks: () => state.house?.checks, house: () => state.house?.house, reloadMe: () => loadMe().catch(() => {}) });
 
@@ -428,7 +436,8 @@ function chartTip(e) {
   const chart = e.target.closest?.('[data-chart]');
   if (!chart) return;
   const tip = chart.querySelector('.mc-tip'), col = e.target.closest('.mc-col');
-  if (!col) { tip.hidden = true; return; }
+  // Os meses sem valor (os que ainda não contam) não têm nada para mostrar.
+  if (!col?.dataset.tip) { tip.hidden = true; return; }
   const plot = tip.parentElement.getBoundingClientRect(), r = col.getBoundingClientRect();
   tip.textContent = col.dataset.tip;
   tip.hidden = false;

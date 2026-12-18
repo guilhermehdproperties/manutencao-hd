@@ -1,11 +1,28 @@
-// Finanças: as contas de cada mês das casas com renda e das casas à comissão (no browser, no servidor e nos testes).
+// Finanças: as contas de cada mês e de cada ano das casas com renda e das casas à comissão, e as do painel (os gastos de
+// todos os tipos), no browser, no servidor e nos testes.
 // Os valores somam-se em cêntimos, para não aparecerem diferenças de arredondamento. Os meses escrevem-se AAAA-MM.
 import { MONTHS, diffDays, addMonths, fmtDate } from '../dates.js';
 import { paidValue } from '../stages.js';
 
 export const isYm = s => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+export const isYear = s => typeof s === 'string' && /^20\d{2}$/.test(s);
 export const monthLabel = ym => `${MONTHS[+ym.slice(5, 7) - 1]} de ${ym.slice(0, 4)}`;
 export const shortMonth = ym => `${MONTHS[+ym.slice(5, 7) - 1].slice(0, 3)}/${ym.slice(2, 4)}`;
+export const monthName = ym => MONTHS[+ym.slice(5, 7) - 1];
+
+// Os meses de um ano que contam: até ao mês atual, no ano atual (os seguintes ainda não têm valores); todos, nos anos
+// anteriores; nenhum, nos anos seguintes.
+export function yearMonths(year, today) {
+  const last = String(year) === today.slice(0, 4) ? today.slice(0, 7) : String(year) < today.slice(0, 4) ? `${year}-12` : '';
+  return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(ym => ym <= last);
+}
+
+// "de janeiro a dezembro de 2026", "janeiro de 2027".
+export function spanText(months) {
+  if (!months.length) return '';
+  const a = months[0], b = months.at(-1);
+  return a === b ? monthLabel(a) : `de ${monthName(a)} a ${monthLabel(b)}`;
+}
 
 // Um contrato ou uma casa à comissão conta num mês se o mês estiver entre o primeiro e o último (sem último: continua).
 export const covers = (x, ym) => x.from_ym <= ym && (!x.to_ym || ym <= x.to_ym);
@@ -112,7 +129,7 @@ export function rentRows(d, ym) {
     };
     const costs = RENT_COSTS.reduce((a, [k]) => a + cents(v[k]), 0);
     return {
-      c, name: c.name, row, houses: housesOf(c.house_ids, names), quotes, ...v,
+      c, ym, name: c.name, row, houses: housesOf(c.house_ids, names), quotes, ...v,
       // De onde vem a renda deste mês: a do contrato ('fixa'), a da época ('epoca') ou um valor só deste mês ('mes').
       rentKind: has(row?.rent) && (!has(base.rent) || cents(row.rent) !== cents(base.rent)) ? 'mes' : base.seasonal ? 'epoca' : 'fixa',
       costs: euros(costs), left: euros(cents(v.revenue) - costs), filled: has(v.revenue),
@@ -149,7 +166,7 @@ export function commissionRows(d, ym) {
     const percent = row?.percent ?? h?.percent ?? null;
     const revenue = row?.revenue ?? null;
     return {
-      id, name: names.get(id) ?? 'Casa apagada', h, row, percent, revenue, hd: hdShare(revenue, percent),
+      id, ym, name: names.get(id) ?? 'Casa apagada', h, row, percent, revenue, hd: hdShare(revenue, percent),
       cleaning: row?.cleaning ?? null, maintenance: euros(paid.get(id)?.cents || 0), quotes: paid.get(id)?.quotes || [],
       extras: ex, extrasTotal: euros(ex.reduce((a, e) => a + cents(e.amount), 0)), filled: has(revenue),
       // Despesas da casa nesse mês: limpeza, manutenção e despesas diversas.
@@ -164,6 +181,76 @@ export function commissionTotals(rows) {
   return t;
 }
 
+/* ---------- o ano todo ---------- */
+
+// As linhas de cada mês, juntas por contrato ou por casa (pela ordem dos meses).
+function byYear(d, months, rowsOf, keyOf) {
+  const out = new Map();
+  for (const ym of months) {
+    for (const r of rowsOf(d, ym)) {
+      const k = keyOf(r);
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push(r);
+    }
+  }
+  return [...out.values()];
+}
+
+const sumOf = (list, k) => euros(list.reduce((a, r) => a + cents(r[k]), 0));
+// Soma de um valor escrito à mão: vazio se não foi escrito em nenhum mês.
+const sumWritten = (list, k) => (list.some(r => has(r[k])) ? sumOf(list, k) : null);
+
+// Meses que contam e meses com a faturação escrita. filled: pelo menos um mês com faturação; complete: todos.
+function yearState(ms) {
+  const filled = ms.filter(r => r.filled);
+  return { monthRows: ms, filledRows: filled, months: ms.length, filledMonths: filled.length, filled: filled.length > 0, complete: filled.length === ms.length };
+}
+
+// O ano (ou a parte do ano que já passou) de cada contrato: a soma dos meses, tal como aparecem na página de cada mês
+// (um contrato conta nos meses em que está e nos que têm valores guardados). A faturação e a sobra só somam os meses com
+// a faturação escrita, como na página de cada mês; os custos somam todos os meses.
+export function rentYearRows(d, months) {
+  return byYear(d, months, rentRows, r => r.c.id).map(ms => {
+    const s = yearState(ms);
+    const last = ms.at(-1);
+    return {
+      c: last.c, name: last.name, houses: last.houses, ...s,
+      revenue: s.filled ? sumOf(s.filledRows, 'revenue') : null,
+      rent: sumOf(ms, 'rent'), rentMissing: ms.filter(r => !has(r.rent)).length,
+      electricity: sumWritten(ms, 'electricity'), water: sumWritten(ms, 'water'), telecom: sumWritten(ms, 'telecom'), gas: sumWritten(ms, 'gas'),
+      maintenance: sumOf(ms, 'maintenance'), quotes: ms.flatMap(r => r.quotes), cleaning: sumWritten(ms, 'cleaning'),
+      costs: sumOf(ms, 'costs'), left: sumOf(s.filledRows, 'left'),
+    };
+  }).sort(byName);
+}
+
+// O ano de cada casa à comissão. A parte da HD Properties é a de cada mês (com a percentagem desse mês), somada.
+export function commissionYearRows(d, months) {
+  return byYear(d, months, commissionRows, r => r.id).map(ms => {
+    const s = yearState(ms);
+    const last = ms.at(-1);
+    const pcts = ms.map(r => r.percent).filter(has);
+    const low = pcts.length ? Math.min(...pcts) : null, high = pcts.length ? Math.max(...pcts) : null;
+    return {
+      id: last.id, name: last.name, h: last.h, ...s,
+      revenue: s.filled ? sumOf(s.filledRows, 'revenue') : null, hd: sumOf(s.filledRows, 'hd'),
+      // Percentagem: a de todos os meses ou, se mudou durante o ano, a mais baixa e a mais alta.
+      percent: low === high ? low : null, percentRange: low === high ? null : [low, high],
+      cleaning: sumWritten(ms, 'cleaning'), maintenance: sumOf(ms, 'maintenance'), quotes: ms.flatMap(r => r.quotes),
+      extras: ms.flatMap(r => r.extras), extrasTotal: sumOf(ms, 'extrasTotal'), costs: sumOf(ms, 'costs'),
+    };
+  }).sort(byName);
+}
+
+// Meses de todas as linhas de um ano: quantos contam, quantos têm a faturação escrita e as linhas com o ano completo.
+export function yearCounts(rows) {
+  return {
+    months: rows.reduce((a, r) => a + r.months, 0),
+    filledMonths: rows.reduce((a, r) => a + r.filledMonths, 0),
+    complete: rows.filter(r => r.complete).length,
+  };
+}
+
 /* ---------- folhas para o Excel (separador ";" e vírgula decimal, como as outras da aplicação) ---------- */
 
 const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -171,23 +258,121 @@ const money = n => (has(n) ? Number(n).toFixed(2).replace('.', ',') : '');
 const pct = n => (has(n) ? String(n).replace('.', ',') : '');
 const sheet = lines => '\ufeff' + lines.map(l => l.map(cell).join(';')).join('\r\n');
 
-export function rentCsv(rows) {
+// Com o ano todo (year: true), duas colunas a mais: os meses que contam e os meses com a faturação escrita.
+const yearCols = (year, x) => (year ? [x.months, x.filledMonths] : []);
+const YEAR_HEAD = ['Meses', 'Meses com faturação'];
+
+export function rentCsv(rows, { year = false } = {}) {
   const t = rentTotals(rows);
   return sheet([
-    ['Contrato', 'Casas', 'Faturação', ...RENT_COSTS.map(([, label]) => label), 'Sobra'],
-    ...rows.map(r => [r.name, r.houses.map(h => h.name).join(', '), money(r.revenue), ...RENT_COSTS.map(([k]) => money(r[k])), r.filled ? money(r.left) : '']),
-    ['Total', '', money(t.revenue), ...RENT_COSTS.map(([k]) => money(t[k])), t.filled ? money(t.left) : ''],
+    ['Contrato', 'Casas', ...(year ? YEAR_HEAD : []), 'Faturação', ...RENT_COSTS.map(([, label]) => label), year ? 'Sobra (meses com faturação)' : 'Sobra'],
+    ...rows.map(r => [r.name, r.houses.map(h => h.name).join(', '), ...yearCols(year, r), money(r.revenue), ...RENT_COSTS.map(([k]) => money(r[k])), r.filled ? money(r.left) : '']),
+    ['Total', '', ...yearCols(year, year ? yearCounts(rows) : null), money(t.revenue), ...RENT_COSTS.map(([k]) => money(t[k])), t.filled ? money(t.left) : ''],
   ]);
 }
 
-export function commissionCsv(rows) {
+// No ano, a percentagem que mudou durante o ano fica "20 a 25" e cada despesa diversa leva o mês.
+const pctCell = r => (r.percentRange ? `${pct(r.percentRange[0])} a ${pct(r.percentRange[1])}` : pct(r.percent));
+const extraText = (e, year) => `${e.description}${year ? ` (${shortMonth(e.ym)})` : ''}: ${money(e.amount)} €`;
+
+export function commissionCsv(rows, { year = false } = {}) {
   const t = commissionTotals(rows);
   return sheet([
-    ['Casa', 'Faturação', '% HD Properties', 'Parte da HD Properties', 'Limpeza', 'Manutenção', 'Despesas diversas', 'Descrição das despesas diversas'],
-    ...rows.map(r => [r.name, money(r.revenue), pct(r.percent), r.filled ? money(r.hd) : '', money(r.cleaning), money(r.maintenance),
-      r.extras.length ? money(r.extrasTotal) : '', r.extras.map(e => `${e.description}: ${money(e.amount)} €`).join('; ')]),
-    ['Total', money(t.revenue), '', money(t.hd), money(t.cleaning), money(t.maintenance), money(t.extrasTotal), ''],
+    ['Casa', ...(year ? YEAR_HEAD : []), 'Faturação', '% HD Properties', 'Parte da HD Properties', 'Limpeza', 'Manutenção', 'Despesas diversas', 'Descrição das despesas diversas'],
+    ...rows.map(r => [r.name, ...yearCols(year, r), money(r.revenue), pctCell(r), r.filled ? money(r.hd) : '', money(r.cleaning), money(r.maintenance),
+      r.extras.length ? money(r.extrasTotal) : '', r.extras.map(e => extraText(e, year)).join('; ')]),
+    ['Total', ...yearCols(year, year ? yearCounts(rows) : null), money(t.revenue), '', money(t.hd), money(t.cleaning), money(t.maintenance), money(t.extrasTotal), ''],
   ]);
+}
+
+/* ---------- painel: os gastos de todos os tipos ---------- */
+
+// Tipos de gastos do painel: [chave, nome, de onde vem]. Os das casas com renda e das casas à comissão (os mesmos valores
+// das páginas de cada mês), os da frota (combustível e as outras operações com custo do Histórico) e os prémios dos seguros
+// das casas pagos pela HD Properties (no mês em que começa o período da apólice).
+export const COST_TYPES = [
+  ['rent', 'Rendas', 'Casas com renda'],
+  ['electricity', 'Luz', 'Casas com renda'],
+  ['water', 'Água', 'Casas com renda'],
+  ['telecom', 'Telecomunicações', 'Casas com renda'],
+  ['gas', 'Gás', 'Casas com renda'],
+  ['maintenance', 'Manutenção das casas', 'Orçamentos pagos'],
+  ['cleaning', 'Limpeza', 'Casas com renda e à comissão'],
+  ['extras', 'Despesas diversas', 'Casas à comissão'],
+  ['fuel', 'Combustível', 'Frota'],
+  ['fleet', 'Outras despesas da frota', 'Histórico da frota'],
+  ['insurance', 'Seguros das casas', 'Prémios pagos pela HD Properties'],
+];
+const TYPE_KEYS = COST_TYPES.map(([k]) => k);
+// Os que têm página nas Finanças (os outros abrem a página da frota ou dos seguros).
+export const FINANCE_TYPES = ['rent', 'electricity', 'water', 'telecom', 'gas', 'maintenance', 'cleaning', 'extras'];
+const RENT_ONLY = ['rent', 'electricity', 'water', 'telecom', 'gas'];
+
+// Contas de cada mês, para o painel. d (o ano todo): { houses, rent: { contracts, months, quotes }, commission: { list,
+// months, extras, quotes }, fleet: [{ ym, type: 'fuel' ou 'fleet', total }], insurance: [{ ym, total }] }.
+// Cada mês: as linhas das casas com renda e das casas à comissão (como nas páginas de cada mês), os totais de cada uma,
+// os gastos de cada tipo e o total.
+export function financeMonths(d, months) {
+  const rentData = { ...d.rent, houses: d.houses }, comData = { ...d.commission, houses: d.houses };
+  const other = (list, ym, type) => (list || []).filter(x => x.ym === ym && (!type || x.type === type)).reduce((a, x) => a + cents(x.total), 0);
+  return months.map(ym => {
+    const rent = rentRows(rentData, ym), com = commissionRows(comData, ym);
+    const rt = rentTotals(rent), ct = commissionTotals(com);
+    const c = {
+      rent: cents(rt.rent), electricity: cents(rt.electricity), water: cents(rt.water), telecom: cents(rt.telecom), gas: cents(rt.gas),
+      maintenance: cents(rt.maintenance) + cents(ct.maintenance), cleaning: cents(rt.cleaning) + cents(ct.cleaning), extras: cents(ct.extrasTotal),
+      fuel: other(d.fleet, ym, 'fuel'), fleet: other(d.fleet, ym, 'fleet'), insurance: other(d.insurance, ym),
+    };
+    return {
+      ym, rent, com, rentTotals: rt, comTotals: ct,
+      types: Object.fromEntries(TYPE_KEYS.map(k => [k, euros(c[k])])),
+      total: euros(TYPE_KEYS.reduce((a, k) => a + c[k], 0)),
+    };
+  });
+}
+
+// Resumo de um ou mais meses (o mês escolhido ou o ano): os gastos de cada tipo, do maior para o menor (com a parte de
+// cada um), e o que vem das páginas das casas com renda e das casas à comissão. As linhas por preencher são os contratos
+// (e as casas) com pelo menos um mês sem a faturação escrita.
+export function financeSummary(list) {
+  const sums = Object.fromEntries(TYPE_KEYS.map(k => [k, list.reduce((a, m) => a + cents(m.types[k]), 0)]));
+  const total = TYPE_KEYS.reduce((a, k) => a + sums[k], 0);
+  const types = COST_TYPES.map(([key, label, from], i) => ({ key, label, from, i, total: euros(sums[key]), share: total ? sums[key] / total : 0 }))
+    .sort((a, b) => b.total - a.total || a.i - b.i);
+  const rent = list.flatMap(m => m.rent), com = list.flatMap(m => m.com);
+  const missing = (rows, keyOf) => new Set(rows.filter(r => !r.filled).map(keyOf)).size;
+  return {
+    total: euros(total), types,
+    rent: {
+      count: new Set(rent.map(r => r.c.id)).size, missing: missing(rent, r => r.c.id), filled: rent.some(r => r.filled),
+      revenue: sumOf(rent.filter(r => r.filled), 'revenue'), left: sumOf(rent.filter(r => r.filled), 'left'),
+    },
+    commission: {
+      count: new Set(com.map(r => r.id)).size, missing: missing(com, r => r.id), filled: com.some(r => r.filled),
+      revenue: sumOf(com.filter(r => r.filled), 'revenue'), hd: sumOf(com.filter(r => r.filled), 'hd'),
+    },
+  };
+}
+
+// Contratos e casas à comissão com um tipo de gasto em vários meses (de financeMonths), do maior para o menor.
+// [{ kind: 'rendas' ou 'comissao', id, name, houses, total, months (quantos meses com este gasto) }]
+export function costItems(list, type) {
+  if (!FINANCE_TYPES.includes(type)) return [];
+  const out = new Map();
+  const add = (kind, id, name, houses, v) => {
+    if (!cents(v)) return;
+    const k = `${kind}:${id}`;
+    const e = out.get(k) || { kind, id, name, houses, cents: 0, months: 0 };
+    e.cents += cents(v);
+    e.months++;
+    out.set(k, e);
+  };
+  for (const m of list) {
+    if (type !== 'extras') for (const r of m.rent) add('rendas', r.c.id, r.name, r.houses, r[type]);
+    if (!RENT_ONLY.includes(type)) for (const r of m.com) add('comissao', r.id, r.name, null, type === 'extras' ? r.extrasTotal : r[type]);
+  }
+  return [...out.values()].map(({ cents: c, ...e }) => ({ ...e, total: euros(c) }))
+    .sort((a, b) => b.total - a.total || collator.compare(a.name, b.name));
 }
 
 /* ---------- lembretes do pagamento das rendas ---------- */

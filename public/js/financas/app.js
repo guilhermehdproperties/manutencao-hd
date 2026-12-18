@@ -1,41 +1,110 @@
-// Finanças (para quem tem esta área): #financas/rendas e #financas/comissao, cada uma com o mês no fim do endereço
-// (#financas/rendas/2026-11; sem mês, o mês atual), e #financas/avisos (lembrete do pagamento das rendas, a mesma página
-// das outras áreas). Os dados de cada mês vêm de /api/financas; os botões têm o prefixo "fin-".
+// Finanças (para quem tem esta área): o painel (#financas) com os gastos de todos os tipos e a página de cada tipo
+// (#financas/gastos/luz), #financas/rendas e #financas/comissao, e #financas/avisos (lembrete do pagamento das rendas, a
+// mesma página das outras áreas). O painel, os gastos e as casas mostram um mês ou o ano todo, com o período no fim do
+// endereço (#financas/rendas/2026-11, #financas/rendas/2026; sem período, o mês atual). Os dados vêm de /api/financas;
+// os botões têm o prefixo "fin-".
 import { api, html, icon, toast, confirmDialog, busy, closeModal, openModal, modalHead, field, readForm, showFormError, plural, eur, norm, parseNum } from '../core.js';
 import { addMonths, MONTHS } from '../dates.js';
-import { monthLabel, periodText, overlaps, rentRows, commissionRows, hdShare, rentCsv, commissionCsv, contractRent, seasonGroups, monthsText } from './regras.js';
-import { renderRents, renderCommission, rentResults, commissionResults, rentMatches, commissionMatches, maintenanceBox, pctText, renderSettings } from './views.js';
+import {
+  isYm, isYear, monthLabel, yearMonths, periodText, overlaps, rentRows, commissionRows, rentYearRows, commissionYearRows, hdShare, rentCsv, commissionCsv,
+  contractRent, seasonGroups, monthsText, COST_TYPES, financeMonths, financeSummary,
+} from './regras.js';
+import { renderRents, renderCommission, rentResults, commissionResults, rentMatches, commissionMatches, maintenanceBox, pctText, renderSettings, yearList, signed, housesText } from './views.js';
+import { renderPainel, renderCostType, TYPE_OF_SLUG } from './painel.js';
 
-const fin = { route: { name: 'financas-rendas' }, d: null, rows: [], q: '', settings: null };
+// route: a página aberta; d e rows: os dados e as linhas das casas com renda ou à comissão (de um mês ou, com months, do
+// ano); p: o painel; pending: o contrato ou a casa para abrir depois de mudar de página (vindo do painel).
+const fin = { route: { name: 'financas' }, d: null, rows: [], months: null, q: '', settings: null, p: null, pending: null };
 let show = async () => {};
+let hasArea = () => false;
 
 export const isFinance = name => name.startsWith('financas');
 
 /* ---------- endereços, dados e páginas ---------- */
 
+// O período no fim de um endereço: um mês (2026-11) ou um ano (2026). Sem período: o mês atual.
+const PERIOD = '(20\\d{2}(?:-(?:0[1-9]|1[0-2]))?)';
+const ROUTE_PAINEL = new RegExp(`^financas(?:/${PERIOD})?$`);
+const ROUTE_CASAS = new RegExp(`^financas/(rendas|comissao)(?:/${PERIOD})?$`);
+const ROUTE_GASTOS = new RegExp(`^financas/gastos/([a-z]+)(?:/${PERIOD})?$`);
+const periodFrom = s => (isYear(s) ? { year: s } : isYm(s) ? { ym: s } : null);
+
 export function parseFinanceRoute(h) {
   if (h === 'financas/avisos') return { name: 'financas-avisos', id: null };
-  const m = h.match(/^financas(?:\/(rendas|comissao)(?:\/(\d{4}-(?:0[1-9]|1[0-2])))?)?$/);
-  if (!m) return h === 'financas' || h.startsWith('financas/') ? { name: 'financas-rendas', id: null } : null;
-  return { name: m[1] === 'comissao' ? 'financas-comissao' : 'financas-rendas', id: m[2] || null };
+  let m;
+  if ((m = h.match(ROUTE_PAINEL))) return { name: 'financas', id: m[1] || null, period: periodFrom(m[1]) };
+  if ((m = h.match(ROUTE_CASAS))) return { name: m[1] === 'comissao' ? 'financas-comissao' : 'financas-rendas', id: m[2] || null, period: periodFrom(m[2]) };
+  if ((m = h.match(ROUTE_GASTOS)) && TYPE_OF_SLUG[m[1]]) {
+    return { name: 'financas-gastos', id: m[2] ? `${m[1]}/${m[2]}` : m[1], type: TYPE_OF_SLUG[m[1]], period: periodFrom(m[2]) };
+  }
+  // Outro endereço das Finanças (por exemplo, um tipo de gasto que não existe): o painel.
+  return h === 'financas' || h.startsWith('financas/') ? { name: 'financas', id: null, period: null } : null;
 }
 
 const kind = r => (r.name === 'financas-comissao' ? 'comissao' : 'rendas');
+const isHouses = r => r.name === 'financas-rendas' || r.name === 'financas-comissao';
+
+// Painel e gastos: o ano todo vem do servidor e as contas de cada mês fazem-se aqui. Contam os meses do ano até ao atual
+// (e o mês escolhido, se for depois). sel: os meses do período escolhido (o mês ou todos os do ano).
+async function painelData(period) {
+  const want = period?.year || period?.ym?.slice(0, 4);
+  const data = await api(`/financas/painel${want ? `?ano=${want}` : ''}`);
+  const per = period || { ym: data.today.slice(0, 7) };
+  const yms = yearMonths(data.year, data.today);
+  if (per.ym && !yms.includes(per.ym)) { yms.push(per.ym); yms.sort(); }
+  const list = financeMonths(data, yms);
+  const byMonth = new Map(list.map(m => [m.ym, m]));
+  const sel = per.year ? list : [byMonth.get(per.ym)];
+  return { data, period: per, list, byMonth, sel, summary: financeSummary(sel) };
+}
 
 export async function loadFinance(r) {
   if (r.name === 'financas-avisos') { fin.route = r; fin.settings = await api('/financas/definicoes'); return; }
-  if (kind(r) !== kind(fin.route)) fin.q = '';
+  if (!isHouses(r)) { fin.route = r; fin.p = await painelData(r.period); return; }
+  // A pesquisa fica ao mudar de mês ou de ano, mas não ao mudar de página.
+  if (r.name !== fin.route.name) fin.q = '';
   fin.route = r;
-  fin.d = await api(`/financas/${kind(r)}${r.id ? `?mes=${r.id}` : ''}`);
-  fin.rows = kind(r) === 'comissao' ? commissionRows(fin.d, fin.d.ym) : rentRows(fin.d, fin.d.ym);
+  const p = r.period;
+  fin.d = await api(`/financas/${kind(r)}${p?.year ? `?ano=${p.year}` : p?.ym ? `?mes=${p.ym}` : ''}`);
+  if (fin.d.year) {
+    fin.months = yearMonths(fin.d.year, fin.d.today);
+    fin.rows = kind(r) === 'comissao' ? commissionYearRows(fin.d, fin.months) : rentYearRows(fin.d, fin.months);
+  } else {
+    fin.months = null;
+    fin.rows = kind(r) === 'comissao' ? commissionRows(fin.d, fin.d.ym) : rentRows(fin.d, fin.d.ym);
+  }
 }
 
 export function drawFinance(r) {
   if (r.name === 'financas-avisos') return renderSettings(fin.settings);
+  if (r.name === 'financas') return renderPainel(fin.p, hasArea);
+  if (r.name === 'financas-gastos') return renderCostType(fin.p, r.type);
   return kind(r) === 'comissao' ? renderCommission(fin) : renderRents(fin);
 }
 
-export const financeTitle = r => (r.name === 'financas-avisos' ? 'Avisos das Finanças' : kind(r) === 'comissao' ? 'Casas à comissão' : 'Casas com renda');
+const TYPE_LABEL = Object.fromEntries(COST_TYPES.map(([k, label]) => [k, label]));
+
+export function financeTitle(r) {
+  if (r.name === 'financas-avisos') return 'Avisos das Finanças';
+  if (r.name === 'financas') return 'Painel das Finanças';
+  if (r.name === 'financas-gastos') return `${TYPE_LABEL[r.type]} · Finanças`;
+  return kind(r) === 'comissao' ? 'Casas à comissão' : 'Casas com renda';
+}
+
+// Depois de abrir uma página: se se veio do painel (ou da página de um gasto) a tocar num contrato ou numa casa, abre o
+// mês (ou, no ano, a janela do ano) desse contrato ou dessa casa.
+export function financeAfterShow() {
+  const p = fin.pending;
+  fin.pending = null;
+  if (!p || location.hash !== p.hash || !isHouses(fin.route) || kind(fin.route) !== p.kind) return;
+  if (p.kind === 'rendas') {
+    const r = fin.rows.find(x => x.c.id === p.id);
+    if (r) { if (fin.months) rentYear(p.id); else rentForm(r); }
+  } else {
+    const r = fin.rows.find(x => x.id === p.id);
+    if (r) { if (fin.months) comYear(p.id); else commissionForm(r); }
+  }
+}
 
 /* ---------- pesquisa (só se volta a desenhar a lista, para o teclado não fechar no telemóvel) ---------- */
 
@@ -43,7 +112,8 @@ export function financeInput(e) {
   if (e.target.id !== 'finSearch') return false;
   fin.q = e.target.value;
   const box = document.getElementById('finResults');
-  if (box) box.innerHTML = String(kind(fin.route) === 'comissao' ? commissionResults(fin.rows, fin.q) : rentResults(fin.rows, fin.q));
+  const total = fin.months?.length;
+  if (box) box.innerHTML = String(kind(fin.route) === 'comissao' ? commissionResults(fin.rows, fin.q, total) : rentResults(fin.rows, fin.q, total));
   return true;
 }
 
@@ -59,9 +129,10 @@ function download(text, name) {
 // Valor para escrever num campo: "1000", "85,30".
 const numText = n => (n === null || n === undefined ? '' : Number.isInteger(n) ? String(n) : n.toFixed(2).replace('.', ','));
 const moneyField = (label, name, value, opts = {}) => field(label, name, { value: numText(value), attrs: 'inputmode="decimal" autocomplete="off"', placeholder: '0,00', ...opts });
-const footer = (id, label, extra = '') => html`<div class="modal-f">
+// Com back (um mês aberto a partir da janela do ano), "Voltar ao ano" no lugar de "Cancelar".
+const footer = (id, label, extra = '', back = false) => html`<div class="modal-f">
   ${extra}
-  <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+  ${back ? html`<button class="btn btn-ghost" type="button" id="finBack">${icon('arrow-left', 'ico sm')}Voltar ao ano</button>` : html`<button class="btn btn-ghost" type="button" data-close>Cancelar</button>`}
   <button class="btn btn-primary" type="button" id="${id}">${icon('check', 'ico sm')}${label}</button>
 </div>`;
 
@@ -90,18 +161,26 @@ function nextRow(idOf, matches, currentId) {
   return i >= 0 ? list[i + 1] || null : null;
 }
 
-// Depois de guardar: volta a pedir os dados do mês e, se for o caso, abre a linha seguinte.
-async function afterSave(openNext) {
+// No ano: o mês seguinte do mesmo contrato ou da mesma casa (dos meses que contam).
+function nextMonth(yearRow, ym) {
+  const list = yearRow?.monthRows || [];
+  return list[list.findIndex(x => x.ym === ym) + 1] || null;
+}
+
+// Depois de guardar: volta a pedir os dados (do mês ou do ano) e, se for o caso, abre a linha seguinte ou volta ao ano.
+async function afterSave(then) {
   await show({ keepScroll: true });
-  openNext?.();
+  then?.();
 }
 
 /* ---------- casas com renda: um mês de um contrato ---------- */
 
-function rentForm(r) {
-  const d = fin.d, c = r.c, ym = d.ym;
+// ctx.year: aberta a partir da janela do ano (o botão "seguinte" abre o mês seguinte do mesmo contrato e, ao guardar ou ao
+// voltar, aparece outra vez a janela do ano).
+function rentForm(r, ctx = {}) {
+  const d = fin.d, c = r.c, ym = r.ym, inYear = Boolean(ctx.year);
   const names = new Map(d.houses.map(h => [h.id, h.name]));
-  const next = nextRow(x => x.c.id, rentMatches, c.id);
+  const next = inYear ? nextMonth(fin.rows.find(x => x.c.id === c.id), ym) : nextRow(x => x.c.id, rentMatches, c.id);
   const base = contractRent(c, ym);
   const rentHint = base.rent === null ? 'Este contrato não tem renda indicada para este mês: escreva-a aqui.'
     : `${base.seasonal ? `Renda de ${MONTHS[Number(ym.slice(5, 7)) - 1]} (época)` : 'Renda de todos os meses'}: ${eur(base.rent)}. Só mude se este mês for diferente.`;
@@ -122,7 +201,7 @@ function rentForm(r) {
       <p class="fin-sum" id="finSum" aria-live="polite"></p>
     </form>
     ${footer('finSave', 'Guardar', html`<button class="btn btn-ghost left" type="button" id="finContract">${icon('pencil', 'ico sm')}Alterar contrato</button>
-      ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">Guardar e abrir o seguinte</button>` : ''}`)}`, { submit: () => save(), wide: true });
+      ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">${inYear ? 'Guardar e abrir o mês seguinte' : 'Guardar e abrir o seguinte'}</button>` : ''}`, inYear)}`, { submit: () => save(), wide: true });
   const form = m.querySelector('#finRentForm');
   // Quanto sobra, à medida que se escreve.
   const sum = () => {
@@ -134,6 +213,7 @@ function rentForm(r) {
   form.addEventListener('input', sum);
   sum();
   m.querySelector('#finContract').addEventListener('click', () => contractForm(c));
+  m.querySelector('#finBack')?.addEventListener('click', () => rentYear(c.id));
   async function save(openNext = false) {
     const btn = m.querySelector(openNext ? '#finSaveNext' : '#finSave');
     try {
@@ -142,12 +222,48 @@ function rentForm(r) {
         const res = await api(`/financas/rendas/${c.id}/${ym}`, { method: 'PUT', body });
         closeModal();
         toast(res.cleared ? `${c.name}: ${monthLabel(ym)} ficou sem valores.` : `${c.name}: ${monthLabel(ym)} guardado.`);
-        await afterSave(openNext && next ? () => { const n = fin.rows.find(x => x.c.id === next.c.id); if (n) rentForm(n); } : null);
+        await afterSave(() => {
+          if (inYear) {
+            const y = fin.rows.find(x => x.c.id === c.id);
+            const n = openNext && next ? y?.monthRows.find(x => x.ym === next.ym) : null;
+            if (n) rentForm(n, ctx); else if (y) rentYear(c.id);
+          } else if (openNext && next) {
+            const n = fin.rows.find(x => x.c.id === next.c.id);
+            if (n) rentForm(n);
+          }
+        });
       });
     } catch (err) { showFormError(err.message); }
   }
   m.querySelector('#finSave').addEventListener('click', () => save());
   m.querySelector('#finSaveNext')?.addEventListener('click', () => save(true));
+}
+
+/* ---------- casas com renda: o ano de um contrato ---------- */
+
+// Um mês por linha (os meses em que o contrato conta), com a faturação, os custos e a sobra; cada linha abre esse mês.
+function rentYear(cid) {
+  const r = fin.rows.find(x => x.c.id === cid);
+  if (!r?.monthRows) return;
+  const c = r.c;
+  const rows = r.monthRows.map(x => ({ ym: x.ym, filled: x.filled, cols: [x.filled ? eur(x.revenue) : null, eur(x.costs), x.filled ? signed(x.left) : null] }));
+  const total = [r.filled ? eur(r.revenue) : '—', eur(r.costs), r.filled ? signed(r.left) : '—'];
+  const sub = [housesText(r), periodText(c)].filter(Boolean).join(' · ');
+  const m = openModal(html`${modalHead(`${c.name} · ${fin.d.year}`, sub)}
+    <div class="modal-b">
+      ${yearList(rows, ['Faturação', 'Custos', 'Sobra'], total)}
+      <p class="fin-yhint">${r.complete ? 'Toque num mês para ver ou mudar os valores.' : `Falta a faturação em ${plural(r.months - r.filledMonths, 'mês', 'meses')}: toque num mês para o preencher.`} A sobra do total só conta os meses com faturação.</p>
+    </div>
+    <div class="modal-f">
+      <button class="btn btn-ghost left" type="button" id="finContract">${icon('pencil', 'ico sm')}Alterar contrato</button>
+      <button class="btn btn-primary" type="button" data-close>Fechar</button>
+    </div>`, { wide: true, focus: false });
+  m.querySelector('.fin-ylist').addEventListener('click', e => {
+    const b = e.target.closest('[data-ym]');
+    const x = b && r.monthRows.find(y => y.ym === b.dataset.ym);
+    if (x) rentForm(x, { year: true });
+  });
+  m.querySelector('#finContract').addEventListener('click', () => contractForm(c));
 }
 
 /* ---------- casas com renda: contrato ---------- */
@@ -254,9 +370,10 @@ const extraLine = (e = {}) => html`<div class="fin-extra">
   <button class="icon-btn" type="button" data-fin-remove aria-label="Tirar esta despesa">${icon('x')}</button>
 </div>`;
 
-function commissionForm(r) {
-  const d = fin.d, ym = d.ym;
-  const next = nextRow(x => x.id, commissionMatches, r.id);
+// ctx.year: aberta a partir da janela do ano (como nas casas com renda).
+function commissionForm(r, ctx = {}) {
+  const d = fin.d, ym = r.ym, inYear = Boolean(ctx.year);
+  const next = inYear ? nextMonth(fin.rows.find(x => x.id === r.id), ym) : nextRow(x => x.id, commissionMatches, r.id);
   const names = new Map(d.houses.map(h => [h.id, h.name]));
   const pctHint = r.h ? `A percentagem habitual desta casa é ${pctText(r.h.percent)}.` : '';
   const m = openModal(html`${modalHead(`${r.name} · ${monthLabel(ym)}`, r.h ? `Casa à comissão ${periodText(r.h)}` : '')}
@@ -276,7 +393,7 @@ function commissionForm(r) {
       <p class="fin-sum" id="finSum" aria-live="polite"></p>
     </form>
     ${footer('finSave', 'Guardar', html`${r.h ? html`<button class="btn btn-ghost left" type="button" id="finComEdit">${icon('pencil', 'ico sm')}Alterar casa</button>` : ''}
-      ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">Guardar e abrir a seguinte</button>` : ''}`)}`, { submit: () => save(), wide: true });
+      ${next ? html`<button class="btn btn-ghost" type="button" id="finSaveNext">${inYear ? 'Guardar e abrir o mês seguinte' : 'Guardar e abrir a seguinte'}</button>` : ''}`, inYear)}`, { submit: () => save(), wide: true });
   const form = m.querySelector('#finComForm'), box = m.querySelector('#finExtras');
   const sum = () => {
     const v = k => { const n = parseNum(form.elements[k].value); return Number.isNaN(n) ? 0 : n || 0; };
@@ -290,6 +407,7 @@ function commissionForm(r) {
   });
   box.addEventListener('click', e => { if (e.target.closest('[data-fin-remove]')) e.target.closest('.fin-extra').remove(); });
   m.querySelector('#finComEdit')?.addEventListener('click', () => commissionHouseForm(r.h));
+  m.querySelector('#finBack')?.addEventListener('click', () => comYear(r.id));
   async function save(openNext = false) {
     const btn = m.querySelector(openNext ? '#finSaveNext' : '#finSave');
     try {
@@ -306,12 +424,46 @@ function commissionForm(r) {
         const res = await api(`/financas/comissao/${r.id}/${ym}`, { method: 'PUT', body });
         closeModal();
         toast(res.cleared ? `${r.name}: ${monthLabel(ym)} ficou sem valores.` : `${r.name}: ${monthLabel(ym)} guardado.`);
-        await afterSave(openNext && next ? () => { const n = fin.rows.find(x => x.id === next.id); if (n) commissionForm(n); } : null);
+        await afterSave(() => {
+          if (inYear) {
+            const y = fin.rows.find(x => x.id === r.id);
+            const n = openNext && next ? y?.monthRows.find(x => x.ym === next.ym) : null;
+            if (n) commissionForm(n, ctx); else if (y) comYear(r.id);
+          } else if (openNext && next) {
+            const n = fin.rows.find(x => x.id === next.id);
+            if (n) commissionForm(n);
+          }
+        });
       });
     } catch (err) { showFormError(err.message); }
   }
   m.querySelector('#finSave').addEventListener('click', () => save());
   m.querySelector('#finSaveNext')?.addEventListener('click', () => save(true));
+}
+
+/* ---------- casas à comissão: o ano de uma casa ---------- */
+
+function comYear(id) {
+  const r = fin.rows.find(x => x.id === id);
+  if (!r?.monthRows) return;
+  const rows = r.monthRows.map(x => ({ ym: x.ym, filled: x.filled, cols: [x.filled ? eur(x.revenue) : null, x.filled ? eur(x.hd) : null, eur(x.costs)] }));
+  const total = [r.filled ? eur(r.revenue) : '—', r.filled ? eur(r.hd) : '—', eur(r.costs)];
+  const pct = r.percentRange ? `${pctText(r.percentRange[0])} a ${pctText(r.percentRange[1])}` : pctText(r.percent);
+  const m = openModal(html`${modalHead(`${r.name} · ${fin.d.year}`, `Casa à comissão · ${pct} para a HD Properties`)}
+    <div class="modal-b">
+      ${yearList(rows, ['Faturação', 'Parte da HD', 'Despesas'], total)}
+      <p class="fin-yhint">${r.complete ? 'Toque num mês para ver ou mudar os valores.' : `Falta a faturação em ${plural(r.months - r.filledMonths, 'mês', 'meses')}: toque num mês para o preencher.`} As despesas são a limpeza, a manutenção e as despesas diversas.</p>
+    </div>
+    <div class="modal-f">
+      ${r.h ? html`<button class="btn btn-ghost left" type="button" id="finComEdit">${icon('pencil', 'ico sm')}Alterar casa</button>` : ''}
+      <button class="btn btn-primary" type="button" data-close>Fechar</button>
+    </div>`, { wide: true, focus: false });
+  m.querySelector('.fin-ylist').addEventListener('click', e => {
+    const b = e.target.closest('[data-ym]');
+    const x = b && r.monthRows.find(y => y.ym === b.dataset.ym);
+    if (x) commissionForm(x, { year: true });
+  });
+  m.querySelector('#finComEdit')?.addEventListener('click', () => commissionHouseForm(r.h));
 }
 
 /* ---------- casas à comissão: acrescentar ou alterar uma casa ---------- */
@@ -365,20 +517,29 @@ function commissionHouseForm(h = null) {
 /* ---------- botões ---------- */
 
 export const financeActions = {
-  'fin-month': el => {
-    const step = Number(el.dataset.step);
-    const ym = step ? addMonths(fin.d.ym, step) : fin.d.today.slice(0, 7);
-    location.hash = `financas/${kind(fin.route)}${ym === fin.d.today.slice(0, 7) ? '' : `/${ym}`}`;
-  },
   'fin-rent': el => { const r = fin.rows.find(x => x.c.id === Number(el.dataset.id)); if (r) rentForm(r); },
   'fin-com': el => { const r = fin.rows.find(x => x.id === Number(el.dataset.id)); if (r) commissionForm(r); },
+  'fin-rent-year': el => rentYear(Number(el.dataset.id)),
+  'fin-com-year': el => comYear(Number(el.dataset.id)),
+  // Do painel ou da página de um gasto: abre a página das casas no mesmo período e, nela, o contrato ou a casa.
+  'fin-goto': el => {
+    const hash = el.getAttribute('href');
+    fin.pending = { kind: el.dataset.kind, id: Number(el.dataset.id), hash };
+    location.hash = hash;
+  },
   'fin-contract-new': () => contractForm(),
   'fin-com-new': () => commissionHouseForm(),
   'fin-csv': () => {
-    const list = fin.rows.filter(r => (kind(fin.route) === 'comissao' ? commissionMatches : rentMatches)(r, fin.q));
-    if (kind(fin.route) === 'comissao') download(commissionCsv(list), `casas-a-comissao-${fin.d.ym}.csv`);
-    else download(rentCsv(list), `casas-com-renda-${fin.d.ym}.csv`);
+    const com = kind(fin.route) === 'comissao', year = Boolean(fin.d.year);
+    const list = fin.rows.filter(r => (com ? commissionMatches : rentMatches)(r, fin.q));
+    const when = fin.d.year || fin.d.ym;
+    if (com) download(commissionCsv(list, { year }), `casas-a-comissao-${when}.csv`);
+    else download(rentCsv(list, { year }), `casas-com-renda-${when}.csv`);
   },
 };
 
-export function initFinance(showFn) { show = showFn; }
+// opts.hasArea(area): se a pessoa tem uma área (o painel só leva à frota e aos seguros quem tem essas áreas).
+export function initFinance(showFn, opts = {}) {
+  show = showFn;
+  if (opts.hasArea) hasArea = opts.hasArea;
+}

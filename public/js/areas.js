@@ -8,11 +8,11 @@ export const AREAS = {
   frota: { label: 'Frota', icon: 'car', home: 'frota' },
   conformidade: { label: 'Conformidade e seguros', icon: 'shield', home: 'alojamentos' },
   rh: { label: 'Recursos Humanos', icon: 'briefcase', home: 'rh' },
-  financas: { label: 'Finanças', icon: 'euro', home: 'financas/rendas' },
+  financas: { label: 'Finanças', icon: 'euro', home: 'financas' },
 };
 
-// Páginas que não são de nenhuma área: abrem-se sem sair da área em que se está.
-export const APP_PAGES = ['conta', 'boas-vindas', 'pessoas', 'casas'];
+// Páginas que não são de nenhuma área: a página inicial (para todos) e as que se abrem sem sair da área em que se está.
+export const APP_PAGES = ['inicio', 'conta', 'boas-vindas', 'pessoas', 'casas'];
 
 // Alojamentos (#casas, a lista de todas as casas): veem quem tem a manutenção ou a conformidade; acrescentam, alteram e
 // arquivam a administração da manutenção e quem tem a conformidade (a mesma regra em worker/roles.js).
@@ -51,6 +51,7 @@ const NAVS = {
     ['rh-avisos', 'rh/avisos', 'bell', 'Avisos'],
   ],
   financas: [
+    ['financas', 'financas', 'dash', 'Painel'],
     ['financas-rendas', 'financas/rendas', 'key', 'Casas com renda', { short: 'Rendas' }],
     ['financas-comissao', 'financas/comissao', 'tag', 'Casas à comissão', { short: 'Comissões' }],
     ['financas-avisos', 'financas/avisos', 'bell', 'Avisos'],
@@ -69,18 +70,23 @@ export function areaOf(routeName, current = 'manutencao') {
   return 'manutencao';
 }
 
-// No telemóvel (compact), com mais de 3 áreas, os separadores não cabem lado a lado: passam a um menu com a área atual.
+// No telemóvel (compact), com o Início e mais de 2 áreas, os separadores não cabem lado a lado: passam a um menu com a área atual.
 export const MENU_FROM = 4;
 
+// O "Início" (a página inicial) vem antes das áreas.
+const START = { label: 'Início', icon: 'grid', home: 'inicio' };
+const tabOf = a => (a === 'inicio' ? START : AREAS[a]);
+
 export function areaTabs(s, area, compact = false) {
-  const list = areasFor(s);
+  const list = ['inicio', ...areasFor(s)];
+  const cur = tabOf(area);
   if (compact && list.length >= MENU_FROM) {
     return html`<details class="area-menu">
-      <summary aria-label="Área: ${AREAS[area].label}. Mudar de área">${icon(AREAS[area].icon, 'ico sm')}<span>${AREAS[area].label}</span>${icon('chevron-right', 'ico sm am-chev')}</summary>
-      <div class="am-list">${list.map(a => html`<a href="#${AREAS[a].home}" data-area="${a}" aria-current="${a === area}">${icon(AREAS[a].icon, 'ico sm')}${AREAS[a].label}</a>`)}</div>
+      <summary aria-label="${area === 'inicio' ? 'Página inicial' : `Área: ${cur.label}`}. Mudar de área">${icon(cur.icon, 'ico sm')}<span>${cur.label}</span>${icon('chevron-right', 'ico sm am-chev')}</summary>
+      <div class="am-list">${list.map(a => html`<a href="#${tabOf(a).home}" data-area="${a}" aria-current="${a === area}">${icon(tabOf(a).icon, 'ico sm')}${tabOf(a).label}</a>`)}</div>
     </details>`;
   }
-  return html`${list.map(a => html`<a href="#${AREAS[a].home}" data-area="${a}" aria-current="${a === area}">${icon(AREAS[a].icon, 'ico sm')}<span>${AREAS[a].label}</span></a>`)}`;
+  return html`${list.map(a => html`<a href="#${tabOf(a).home}" data-area="${a}" aria-current="${a === area}">${icon(tabOf(a).icon, 'ico sm')}<span>${tabOf(a).label}</span></a>`)}`;
 }
 
 // No telemóvel, os Alojamentos ficam no fim da barra de baixo de todas as áreas (no computador, na faixa de cima: appLinks).

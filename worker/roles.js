@@ -34,12 +34,13 @@ export function mustEditHouses(u) {
 export function mustAdmin(u) { if (!isAdmin(u)) throw forbidden(); }
 export function mustManagePeople(u) { if (!managesPeople(u)) throw forbidden('Só quem gere as pessoas pode ver e alterar as contas.'); }
 
-// Área de cada endereço do servidor: a entrada (worker/index.js) recusa logo o que a pessoa não tem. A sessão e as
-// notificações são de todos; a lista das casas (página Alojamentos) e as verificações das casas são da manutenção e da
-// conformidade (a página Verificar grava por aí); o resto (tarefas, orçamentos, página de cada casa na manutenção,
-// fornecedores, relatório e documentos dos orçamentos) é da manutenção.
+// Área de cada endereço do servidor: a entrada (worker/index.js) recusa logo o que a pessoa não tem. A sessão, as
+// notificações e a página inicial (só com o resumo das áreas de cada pessoa: worker/inicio.js) são de todos; a lista das
+// casas (página Alojamentos) e as verificações das casas são da manutenção e da conformidade (a página Verificar grava por
+// aí); o resto (tarefas, orçamentos, página de cada casa na manutenção, fornecedores, relatório e documentos dos
+// orçamentos) é da manutenção.
 const PATHS = [
-  [/^\/api\/(me|me\/password|push\/(subscribe|unsubscribe|test))$/, []],
+  [/^\/api\/(me|me\/password|push\/(subscribe|unsubscribe|test)|inicio)$/, []],
   [/^\/api\/users(\/|$)/, ['pessoas']],
   [/^\/api\/houses(\/\d+)?$/, ['manutencao', 'conformidade']],
   [/^\/(api|ficheiros)\/frota(\/|$)/, ['frota']],

@@ -35,7 +35,8 @@ export const taskName = d => d.type === 'outro' && d.title ? d.title : R.TYPES[d
 
 /* ---------- estado dos prazos ---------- */
 
-export const KM_WEEK = 500, KM_MONTH = 2000;
+// O estado de cada prazo está nas regras partilhadas (também o usa a página inicial, no servidor).
+export const { KM_WEEK, KM_MONTH, statusOf } = R;
 export const GROUPS = {
   crit: { label: 'Vencidos', icon: 'alert' },
   warn: { label: 'Esta semana', icon: 'clock' },
@@ -43,16 +44,6 @@ export const GROUPS = {
   ok: { label: 'Em dia', icon: 'check-circle' },
 };
 export const SEV = ['crit', 'warn', 'soon', 'ok'];
-
-export function statusOf(d, vkm, today) {
-  const left = d.due_date ? R.diffDays(d.due_date, today) : Infinity;
-  const kmLeft = d.due_km != null ? d.due_km - vkm : Infinity;
-  const base = { left, kmLeft };
-  if (left < 0 || kmLeft <= 0) return { ...base, key: 'crit', label: 'Vencido', icon: 'alert' };
-  if (left <= 7 || kmLeft <= KM_WEEK) return { ...base, key: 'warn', label: 'Esta semana', icon: 'clock' };
-  if (left <= 30 || kmLeft <= KM_MONTH) return { ...base, key: 'soon', label: 'Próximos 30 dias', icon: 'cal-clock' };
-  return { ...base, key: 'ok', label: 'Em dia', icon: 'check' };
-}
 
 // Mostrar o limite de km quando é o que está mais perto (ou o único).
 const showKm = (d, s) => d.due_km != null && (!d.due_date || s.kmLeft <= KM_MONTH);

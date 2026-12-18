@@ -206,7 +206,7 @@ export function renderSupplier(s) {
 /* ---------- gastos (administração) ---------- */
 
 // Topo do eixo: um número redondo (1; 2; 2,5; 5 ou 10 × 10^n) igual ou acima do maior valor.
-function niceMax(v) {
+export function niceMax(v) {
   if (v <= 0) return 0;
   const p = 10 ** Math.floor(Math.log10(v));
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(m => m >= v);

@@ -1296,6 +1296,62 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-season{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .fin-season .field input{padding:0 8px}
 .fin-danger{color:var(--crit-ink)}
+/* Mês ou ano: [Mês | Ano], as setas e o botão para voltar ao mês (ou ao ano) atual. */
+.fin-seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.fin-seg a{display:inline-flex;align-items:center;height:30px;padding:0 14px;border-radius:999px;font-size:13.5px;font-weight:600;color:var(--muted);text-decoration:none}
+.fin-seg a:hover{color:var(--ink)}
+.fin-seg a[aria-current="page"]{background:var(--brand-wash);color:var(--brand-ink);box-shadow:inset 0 0 0 1px var(--brand-line)}
+.fin-seg a:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.fin-steps{display:inline-flex;align-items:center;gap:6px}
+a.icon-btn{text-decoration:none}
+.icon-btn.is-off{opacity:.35;pointer-events:none}
+/* O ano: meses que faltam por baixo do valor, e a janela do ano de um contrato ou de uma casa (um mês por linha). */
+.fin-miss{display:block;font-size:11.5px;font-weight:500;color:var(--warn-ink);white-space:nowrap}
+.fin-ylist{display:grid;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.fy-row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(84px,1.1fr) repeat(3,minmax(0,1fr));gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.fy-row > span:not(:first-child){text-align:right;white-space:nowrap}
+.fy-head{border-top:0;padding-top:8px;padding-bottom:8px;background:var(--sand);font-size:12px;font-weight:600;color:var(--muted)}
+.fy-head > span:not(:first-child){white-space:normal;line-height:1.25}
+button.fy-row{cursor:pointer}
+button.fy-row:hover{background:var(--sand)}
+button.fy-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.fy-m{font-weight:600}
+.fy-m::first-letter{text-transform:uppercase}
+.fy-m small{display:block;font-size:11.5px;font-weight:500;color:var(--warn-ink)}
+.fy-total{background:var(--sand);font-weight:700}
+.fin-yhint{margin-top:10px;font-size:12.5px;color:var(--muted)}
+/* Painel das Finanças e página de cada tipo de gasto */
+.fin-pkpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+a.kpi-link{color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s}
+a.kpi-link:hover{border-color:var(--line-2);box-shadow:var(--lift)}
+a.kpi-link:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.fin-types{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.fin-type{display:grid;grid-template-columns:minmax(0,1fr) auto 16px;grid-template-areas:"name val go" "bar bar go";gap:6px 12px;align-items:center;margin:0 -8px;padding:9px 8px;border-radius:10px;color:inherit;text-decoration:none}
+.fin-type.has-ico{grid-template-columns:34px minmax(0,1fr) auto 16px;grid-template-areas:"ico name val go" "ico bar bar go"}
+a.fin-type:hover{background:var(--sand)}
+a.fin-type:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.ft-ico{grid-area:ico;width:34px;height:34px;border-radius:999px;display:grid;place-items:center;background:var(--brand-wash);color:var(--brand-ink)}
+.ft-name{grid-area:name;min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.ft-name small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.ft-val{grid-area:val;font-size:14px;font-weight:700;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ft-bar{grid-area:bar;height:8px;border-radius:0 4px 4px 0;background:var(--sand)}
+.ft-bar i{display:block;height:100%;min-width:2px;border-radius:0 4px 4px 0;background:var(--brand-ink)}
+.ft-bar.is-neg i{background:var(--crit-ink)}
+.ft-go{grid-area:go;color:var(--faint)}
+a.fin-type:hover .ft-go{color:var(--ink-2)}
+.fin-zero{margin-top:12px;font-size:12.5px;color:var(--muted)}
+.fin-nochart{padding:6px 0;font-size:13.5px;color:var(--muted)}
+.fin-more{margin-top:6px}
+.fin-more summary{padding:6px 0;cursor:pointer;font-size:13px;font-weight:600;color:var(--brand-ink)}
+.fin-more[open] summary{margin-bottom:4px}
+.fin-chart a.mc-col{cursor:pointer}
+.fin-chart.has-sel .mc-bar{background:var(--brand-line)}
+.fin-chart .mc-col.is-sel .mc-bar{background:var(--brand-ink)}
+.fin-chart .mc-col.is-off{pointer-events:none}
+.fin-chart .mc-x .is-sel{color:var(--ink);font-weight:700}
+@media (max-width:1100px){
+  .fin-pkpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:860px){
   .fin-tools{margin-left:0}
   .fin-month{min-width:0}
@@ -1308,6 +1364,16 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
   .fin-kpis .kpi.hero{grid-column:1/-1;order:3}
   .fin-kpis .kpi.hero b{font-size:22px}
   .fin-kpis .kpi:not(.hero) small{display:none}
+  /* Painel: o total dos gastos primeiro, a toda a largura; os outros dois a dois. */
+  .fin-pkpis{gap:8px}
+  .fin-pkpis .kpi{padding:10px 12px}
+  .fin-pkpis .kpi b{font-size:19px}
+  .fin-pkpis .kpi.hero{grid-column:1/-1}
+  .fin-pkpis .kpi.hero b{font-size:24px}
+  .fin-pkpis .kpi:last-child{grid-column:1/-1}
+  .fin-pkpis .kpi small{font-size:12px}
+  .fin-seg a{padding:0 12px}
+  .fy-row{grid-template-columns:minmax(70px,1fr) repeat(3,minmax(0,1fr));gap:8px;padding:10px 12px;font-size:13px}
 }
 /* Frota: combustível (página, ficha do carro e janela das faturas) */
 body[data-area="frota"] .fuel-table th:first-child{white-space:normal;max-width:280px;min-width:200px}
@@ -1351,4 +1417,86 @@ body[data-area="frota"] .fuel-modal .modal-f{position:sticky;bottom:0;background
   body[data-area="frota"] .fuel-cards li{flex-wrap:wrap}
   body[data-area="frota"] .fuel-cards .d-n{flex-basis:calc(100% - 42px)}
   body[data-area="frota"] .fuel-cards .fuel-car{margin-left:42px}
+}
+
+/* Página inicial (#inicio, a mesma para todos): a saudação, o que precisa de atenção e um cartão por área. Cada cartão
+   tem o tom da sua área (--h, só no ícone e no fundo), e o cartão inteiro abre a área (a ligação do nome estende-se a ele). */
+body.home-page .tabbar{display:none}
+.home-hero{display:grid;gap:6px;margin:2px 0 22px}
+.home-date{font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--brand-ink)}
+.home-hero h1{font-size:clamp(28px,3.6vw,40px);line-height:1.08;font-weight:700;letter-spacing:-.025em}
+.home-hero .sub{color:var(--muted);font-size:15px}
+.home-attn,.home-calm{margin-bottom:18px}
+.ha-list{list-style:none;margin:0;padding:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:2px 8px}
+.ha-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;text-decoration:none;color:inherit}
+.ha-row:hover{background:var(--sand)}
+.ha-ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:oklch(96.5% .03 var(--h));color:oklch(50% .13 var(--h))}
+.ha-t{display:grid;min-width:0}
+.ha-t b{font-weight:600;font-size:14px;line-height:1.35}
+.ha-t small{font-size:12px;color:var(--muted)}
+.ha-go{color:var(--faint)}
+.ha-row:hover .ha-go{color:var(--ink-2)}
+.home-attn .st.crit{background:var(--crit-wash);color:var(--crit-ink);border-color:var(--crit-line)}
+.home-calm{display:flex;align-items:center;gap:14px;padding:16px 20px}
+.hm-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--ok-wash);color:var(--ok-ink)}
+.home-calm h2{font-size:16px;font-weight:600}
+.home-calm p{color:var(--muted);font-size:13.5px}
+.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px}
+.home-card{--acc:oklch(50% .13 var(--h));--acc-wash:oklch(96.5% .03 var(--h));--acc-line:oklch(88% .06 var(--h));position:relative;display:flex;flex-direction:column;gap:16px;padding:18px 20px 16px;border:1px solid var(--line);border-radius:var(--r-lg);
+  background:radial-gradient(90% 70% at 100% 0%,var(--acc-wash),transparent 70%),var(--surface);transition:border-color .15s,box-shadow .15s}
+.home-card:hover{border-color:var(--acc-line);box-shadow:var(--lift)}
+.home-card:has(.hc-main:focus-visible){outline:2px solid var(--brand);outline-offset:2px}
+.hc-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:start}
+.hc-ico{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:var(--surface);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc-line)}
+.hc-ico .ico{width:22px;height:22px}
+.hc-name h2{font-size:18px;font-weight:700;line-height:1.2}
+.hc-name p{margin-top:3px;font-size:13px;color:var(--muted)}
+.hc-main{color:inherit;text-decoration:none}
+.hc-main:focus-visible{outline:0}
+.hc-main::after{content:"";position:absolute;inset:0;border-radius:var(--r-lg)}
+.hc-go{margin-top:4px;color:var(--faint);transition:transform .15s,color .15s}
+.home-card:hover .hc-go{color:var(--acc);transform:translateX(3px)}
+.hc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hc-stat{display:grid;gap:2px;align-content:start;padding:10px 12px;border-radius:12px;background:var(--sand);min-width:0}
+.hc-stat b{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hc-stat span{font-size:12px;line-height:1.3;color:var(--muted)}
+.hc-stat.is-zero b{color:var(--faint)}
+.hc-stat.is-crit{background:var(--crit-wash)}
+.hc-stat.is-crit b{color:var(--crit-ink)}
+.hc-stat.is-warn{background:var(--warn-wash)}
+.hc-stat.is-warn b{color:var(--warn-ink)}
+.hc-stat.is-brand b{color:var(--brand-ink)}
+.hc-list{list-style:none;margin:-6px 0 0;padding:0;display:grid;gap:2px;position:relative;z-index:1}
+.hc-list a{display:grid;grid-template-columns:42px minmax(0,1fr);column-gap:8px;padding:7px 8px;border-radius:10px;text-decoration:none;color:inherit}
+.hc-list.is-ico a{grid-template-columns:18px minmax(0,1fr);column-gap:12px}
+.hc-list a:hover{background:var(--sand)}
+.hl-mark{grid-row:1 / span 2;align-self:center;display:grid;font-size:12px;font-weight:600;color:var(--brand-ink);font-variant-numeric:tabular-nums}
+.hc-list.is-ico .hl-mark{color:var(--acc)}
+.hc-list .hl-mark.is-crit{color:var(--crit-ink)}
+.hc-list .hl-mark.is-warn{color:var(--warn-ink)}
+.hc-list .hl-mark.is-soon{color:var(--soon-ink)}
+.hc-list b{font-weight:500;font-size:13.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-list small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:14px;border-top:1px solid var(--line);position:relative;z-index:1}
+.hc-links a{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:12.5px;font-weight:600;color:var(--ink-2);text-decoration:none}
+.hc-links a:hover{border-color:var(--acc-line);background:var(--acc-wash);color:var(--ink)}
+.home-card.is-plain{--acc:var(--brand-ink);--acc-wash:var(--sand);--acc-line:var(--line-2);background:var(--surface)}
+.home-card.is-plain:hover{border-color:var(--line);box-shadow:none}
+.home-card.is-plain .hc-head{grid-template-columns:auto minmax(0,1fr)}
+.home-card.is-plain .hc-list{margin-top:-4px}
+@media (max-width:860px){
+  body.home-page main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
+  .home-hero{margin-bottom:16px}
+  .ha-list{padding:4px}
+  /* No telemóvel, o estado (Urgente, A tratar) fica ao lado do nome da área, por baixo do assunto */
+  .ha-row{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"i b b g" "i s st g";gap:2px 8px;padding:10px}
+  .ha-t{display:contents}
+  .ha-t b{grid-area:b}
+  .ha-t small{grid-area:s;align-self:center}
+  .ha-row .st{grid-area:st;justify-self:start;padding:1px 8px 1px 6px;font-size:11.5px}
+  .ha-ico{grid-area:i;align-self:start;margin-right:4px}
+  .ha-go{grid-area:g}
+  .home-card{padding:16px}
+  .hc-stat{padding:9px 10px}
+  .hc-stat b{font-size:19px}
 }

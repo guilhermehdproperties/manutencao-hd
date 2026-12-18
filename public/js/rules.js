@@ -127,3 +127,21 @@ export function nextDeadline(deadline, vehicle, doneDate, doneKm) {
   if (!due_date && !due_km) return null;
   return { due_date, due_km };
 }
+
+/* ---------- estado de cada prazo (painel da frota e página inicial) ---------- */
+
+// Veículos em uso: os prazos dos outros (inativos ou vendidos) não contam.
+export const activeVehicle = v => v.status === 'ativo' || v.status === 'oficina';
+// Km que faltam para um prazo por km contar como "esta semana" e "próximos 30 dias".
+export const KM_WEEK = 500, KM_MONTH = 2000;
+
+// Estado de um prazo: vencido (crit), esta semana (warn), próximos 30 dias (soon) ou em dia (ok); com os dias e os km que faltam.
+export function statusOf(d, vkm, today) {
+  const left = d.due_date ? diffDays(d.due_date, today) : Infinity;
+  const kmLeft = d.due_km != null ? d.due_km - vkm : Infinity;
+  const base = { left, kmLeft };
+  if (left < 0 || kmLeft <= 0) return { ...base, key: 'crit', label: 'Vencido', icon: 'alert' };
+  if (left <= 7 || kmLeft <= KM_WEEK) return { ...base, key: 'warn', label: 'Esta semana', icon: 'clock' };
+  if (left <= 30 || kmLeft <= KM_MONTH) return { ...base, key: 'soon', label: 'Próximos 30 dias', icon: 'cal-clock' };
+  return { ...base, key: 'ok', label: 'Em dia', icon: 'check' };
+}
