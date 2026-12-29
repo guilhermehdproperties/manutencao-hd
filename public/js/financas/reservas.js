@@ -5,8 +5,9 @@
 // - O valor da reserva é o de antes da taxa da plataforma, com a limpeza: no ficheiro, o «Pendente de pagamento pela
 //   agência» (o aluguer mais a limpeza). Tem IVA (6%, também sobre a limpeza): a faturação é esse valor sem o IVA.
 // - A taxa da plataforma é a «Comissão do agente» do ficheiro. Fica para a casa a faturação menos a taxa.
-// - Uma reserva cancelada conta só o que ficou (o «Balanço» do ficheiro dos cancelamentos), também sem IVA e no mês da
-//   entrada que estava prevista, e não tem taxa da plataforma.
+// - Uma reserva cancelada conta só o que ficou com prova no ficheiro dos cancelamentos (o que o hóspede pagou, menos o
+//   que se lhe devolveu, ou a penalização prevista), nunca mais do que o «Balanço»; também sem IVA, no mês da entrada que
+//   estava prevista e sem taxa da plataforma (regra de 29/12/2026: ver cancelledKept).
 // - Nas casas à comissão, a percentagem da HD Properties conta sobre a faturação menos a taxa da plataforma.
 // Dos ficheiros só se guarda o que as contas precisam: nunca os nomes dos clientes e dos hóspedes nem o país.
 
@@ -213,8 +214,21 @@ export const withoutCleaning = b => !b.cancelled && !!b.platform && (Number(b.pe
 
 // Mês em que a reserva conta: o da entrada.
 export const bookingMonth = b => String(b.checkin).slice(0, 7);
-// O valor com IVA que a reserva conta (cancelada: o que ficou) e a taxa da plataforma (cancelada: nenhuma).
-export const bookingValue = b => (b.cancelled ? Number(b.kept) || 0 : Number(b.gross ?? bookingGross(b)) || 0);
+
+// O que conta de uma reserva cancelada: só o que tem prova no ficheiro — o que o hóspede pagou, menos o que se lhe
+// devolveu (que vem negativo), ou a penalização prevista pela política de cancelamento —, nunca mais do que o «Balanço».
+// Nos ficheiros da Avantio há cancelamentos feitos meses antes da entrada com o «Balanço» igual ao valor todo da reserva,
+// sem nenhum pagamento nem penalização: esses não contam (por prudência, 29/12/2026). A mesma regra, em SQL, em
+// worker/financas/reservas.js (KEPT).
+export function cancelledKept(b) {
+  const proof = Math.max(cents(b.paid) - Math.abs(cents(b.refunded)), cents(b.penalty));
+  return euros(Math.max(0, Math.min(cents(b.kept), proof)));
+}
+// O que o «Balanço» de uma reserva cancelada tem a mais do que conta (sem prova no ficheiro).
+export const keptWithoutProof = b => (b.cancelled ? euros(Math.max(0, cents(b.kept) - cents(cancelledKept(b)))) : 0);
+
+// O valor com IVA que a reserva conta (cancelada: o que ficou com prova) e a taxa da plataforma (cancelada: nenhuma).
+export const bookingValue = b => (b.cancelled ? cancelledKept(b) : Number(b.gross ?? bookingGross(b)) || 0);
 export const bookingFee = b => (b.cancelled ? 0 : Number(b.commission) || 0);
 
 // Contas de um grupo de reservas, a partir das somas do valor com IVA (gross) e das taxas das plataformas (fees):

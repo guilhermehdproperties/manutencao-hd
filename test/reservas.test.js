@@ -10,7 +10,7 @@ import worker from '../worker/index.js';
 import { readSheet, readCsv, SheetError } from '../public/js/financas/folhas.js';
 import {
   parseAmount, parseDay, cleanName, avantioRows, AvantioError, matchHouse, mergeBookings, bookingGross, withoutCleaning, bookingValue, bookingFee,
-  bookingSums, bookingTotals, withoutVat, platformName,
+  bookingSums, bookingTotals, withoutVat, platformName, cancelledKept, keptWithoutProof,
 } from '../public/js/financas/reservas.js';
 import { rentRows, rentTotals, commissionRows, houseBookings } from '../public/js/financas/regras.js';
 
@@ -262,9 +262,24 @@ test('as contas de uma reserva: com a limpeza, sem o IVA (também da limpeza), m
   const paid = { ...b, pending: 300 };
   assert.deepEqual([bookingGross(paid), withoutCleaning(paid), withoutCleaning(b)], [1000, true, false]);
   assert.equal(withoutCleaning({ ...paid, platform: '' }), false); // direta: o pendente é o que falta pagar
-  // Cancelada: conta o que ficou, sem comissão.
-  const gone = { ...b, cancelled: '2026-12-01', kept: 200 };
+  // Cancelada: conta o que ficou com prova no ficheiro (a penalização prevista, ou o que o hóspede pagou menos o que se lhe
+  // devolveu), sem comissão e nunca mais do que o «Balanço».
+  const gone = { ...b, cancelled: '2026-12-01', penalty: 200, kept: 200 };
   assert.deepEqual([bookingValue(gone), bookingFee(gone), withoutCleaning({ ...paid, cancelled: '2026-12-01' })], [200, 0, false]);
+  const cases = [
+    [{ kept: 1080, amount: 1080 }, 0, 1080], // o «Balanço» do valor todo, sem pagamento nem penalização: não conta
+    [{ kept: 400, paid: 500, refunded: -100 }, 400, 0], // pagou 500 € e devolveram-se 100 € (vem negativo)
+    [{ kept: 400, paid: 500, refunded: 100 }, 400, 0],
+    [{ kept: 300, penalty: 500 }, 300, 0], // nunca mais do que o «Balanço»
+    [{ kept: 0, paid: 200 }, 0, 0], // a Avantio diz que nada ficou
+    [{ kept: null, penalty: 50 }, 0, 0],
+    [{ kept: 250.5, paid: 100.25, refunded: -0.25, penalty: 80 }, 100, 150.5],
+  ];
+  for (const [x, counted, without] of cases) {
+    const c = { ...b, cancelled: '2026-12-01', ...x };
+    assert.deepEqual([cancelledKept(c), bookingValue(c), keptWithoutProof(c)], [counted, counted, without], JSON.stringify(x));
+  }
+  assert.equal(keptWithoutProof(b), 0); // uma reserva por cancelar
   assert.equal(platformName(''), 'Direta (sem plataforma)');
 });
 
@@ -477,4 +492,24 @@ test('lista: as reservas de uma casa, de um alojamento ou de uma plataforma, no 
   assert.equal((await call('GET', '/api/financas/reservas/lista?mes=2026-12', fin)).status, 400);
   const row = (await call('GET', `/api/financas/reservas/lista?casa=${rio}&mes=2026-12`, fin)).data.rows[0];
   assert.deepEqual([row.ref, row.cancelled, row.kept, row.gross], ['90000002', '2026-12-10', 1234.56, 2000]);
+});
+
+test('cancelamentos sem prova: o «Balanço» sem pagamento nem penalização não conta (mas vê-se quanto é)', async () => {
+  // Um cancelamento feito meses antes da entrada, com o «Balanço» igual ao valor todo e nada pago nem penalização.
+  const odd = { ref: '90000020', name: 'Casa do Rio - Vista Mar', checkin: '2026-12-22', checkout: '2026-12-24', platform: 'Holidu.com',
+    booked: '2026-07-01', cancelled: '2026-08-01', amount: 900, paid: 0, penalty: 0, refunded: 0, kept: 900 };
+  assert.deepEqual([bookingTotals([odd]).gross, keptWithoutProof(odd)], [0, 900]);
+  const r = await call('POST', '/api/financas/reservas', fin, { items: [odd], files: [{ name: 'cancelamentos.xls', kind: 'cancelamentos', rows: 1, skipped: 0 }] });
+  assert.equal(r.status, 200);
+  const d = await page('mes=2026-12');
+  const h = d.by_house.find(x => x.house_id === rio);
+  assert.deepEqual([h.cancelled, h.gross, h.kept, h.balance], [2, 1234.56, 1234.56, 2134.56]);
+  const p = d.platforms.find(x => x.platform === 'Holidu.com');
+  assert.deepEqual([p.cancelled, p.gross, p.kept, p.balance], [2, 0, 0, 900]); // com o da Casa da Ponte, em que nada ficou
+  // A lista mostra o que conta (nada) e o «Balanço» da Avantio.
+  const rows = (await call('GET', `/api/financas/reservas/lista?casa=${rio}&mes=2026-12`, fin)).data.rows;
+  assert.deepEqual(rows.map(x => [x.ref, x.kept, x.balance]), [['90000002', 1234.56, 1234.56], ['90000020', 0, 900]]);
+  // As contas das casas não mudam.
+  const [row] = rentRows((await call('GET', '/api/financas/rendas?mes=2026-12', fin)).data, '2026-12');
+  assert.deepEqual([row.revenue, row.bookings.cancelled], [2183.55, 2]);
 });

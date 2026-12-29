@@ -8,6 +8,7 @@ import { monthLabel, spanText, shortMonth, overlaps } from './regras.js';
 import { readSheet, SheetError } from './folhas.js';
 import {
   avantioRows, AvantioError, mergeBookings, matchHouse, SURE, KINDS, MAX_ITEMS, bookingSums, bookingTotals, withoutCleaning, withoutVat, platformName, VAT,
+  keptWithoutProof,
 } from './reservas.js';
 import { periodBar, periodOf, periodHref, wideScreen } from './views.js';
 
@@ -45,7 +46,7 @@ function placeOf(hid, d) {
   return null;
 }
 
-// Uma linha de somas do servidor ({ n, cancelled, gross, fees, nights, kept }) com as contas (IVA, faturação, o que fica).
+// Uma linha de somas do servidor ({ n, cancelled, gross, fees, nights, kept, balance }) com as contas (IVA, faturação, o que fica).
 // booked: a faturação só das reservas por cancelar (para a percentagem das comissões, que as canceladas não têm).
 const withSums = x => ({
   ...x, n: Number(x.n) || 0, cancelled: Number(x.cancelled) || 0, nights: Math.round(Number(x.nights) || 0), ...bookingSums(x.gross, x.fees),
@@ -64,7 +65,7 @@ function pageRows(d) {
   const total = {
     n: allPlatforms.reduce((a, x) => a + x.n, 0), cancelled: allPlatforms.reduce((a, x) => a + x.cancelled, 0), nights: allPlatforms.reduce((a, x) => a + x.nights, 0),
     gross: sum(allPlatforms, 'gross'), vat: sum(allPlatforms, 'vat'), revenue: sum(allPlatforms, 'revenue'), fees: sum(allPlatforms, 'fees'), left: sum(allPlatforms, 'left'), kept: sum(allPlatforms, 'kept'),
-    booked: sum(allPlatforms, 'booked'),
+    booked: sum(allPlatforms, 'booked'), balance: sum(allPlatforms, 'balance'),
   };
   const houses = allHouses.filter(counts);
   const unassigned = d.unassigned.map(withSums).filter(counts).sort((a, b) => collator.compare(a.name, b.name));
@@ -219,6 +220,7 @@ export function renderBookings() {
       <div class="kpi"><span>Canceladas</span><b class="num">${nf.format(total.cancelled)}</b><small>${total.kept ? `Ficou ${eur(total.kept)} (conta na faturação)` : 'Sem nada que tenha ficado'}</small></div>
       <div class="kpi hero"><span>Fica depois das comissões</span><b class="num">${eur(total.left)}</b><small>${count(total.n, 'reserva', 'reservas')} · ${count(total.nights, 'noite', 'noites')}</small></div>
     </div>
+    ${cents(total.balance) > cents(total.kept) ? html`<p class="hint bk-hint">Dos cancelamentos, ficam de fora ${eur((cents(total.balance) - cents(total.kept)) / 100)} que a Avantio dá como «Balanço» sem um pagamento ou uma penalização no ficheiro que os justifique.</p>` : ''}
     <h2 class="bk-h2">Por plataforma</h2>
     ${wideScreen() ? html`<section class="card">${platformTable(platforms, total)}</section>` : html`<div class="acards">${platforms.map(platformCard)}</div>`}
     <h2 class="bk-h2">Por casa</h2>
@@ -231,7 +233,8 @@ export function renderBookings() {
 
 const rulesNote = () => html`<p class="big-note fin-note">Cada reserva conta no mês da entrada. O valor é o de antes da comissão da plataforma, com a limpeza
   (o «Pendente de pagamento pela agência» do ficheiro); a faturação é esse valor sem o IVA (${VAT}%, também sobre a limpeza). Das reservas canceladas conta
-  só o que ficou (o «Balanço»), sem comissão. Nas casas com renda, as comissões das plataformas são um custo; nas casas à comissão, a parte da HD
+  só o que ficou com prova no ficheiro (o que o hóspede pagou, menos o que se lhe devolveu, ou a penalização prevista), nunca mais do que o
+  «Balanço» da Avantio, e sem comissão. Nas casas com renda, as comissões das plataformas são um custo; nas casas à comissão, a parte da HD
   Properties conta sobre a faturação menos as comissões. Dos ficheiros nunca se guardam os nomes dos clientes nem dos hóspedes.</p>`;
 
 // Pesquisa das casas: só se volta a desenhar a lista (para o teclado não fechar no telemóvel).
@@ -252,7 +255,12 @@ async function openList(kind, key, title) {
   const rows = res.rows;
   const nights = r => (r.checkout ? Math.max(0, Math.round((Date.parse(r.checkout) - Date.parse(r.checkin)) / 864e5)) : null);
   const other = r => (kind === 'plataforma' ? r.name : platformName(r.platform));
-  const value = r => (r.cancelled ? html`<span class="tag">Cancelada</span> ${r.kept ? `ficou ${eur(r.kept)}` : 'nada ficou'}` : eur(r.gross));
+  const value = r => (r.cancelled
+    ? html`<span class="tag">Cancelada</span> ${r.kept ? (cents(r.balance) > cents(r.kept)
+      ? html`<span title="${`A Avantio dá um «Balanço» de ${eur(r.balance)}; conta só o que tem pagamento ou penalização no ficheiro`}">ficou ${eur(r.kept)}</span>`
+      : `ficou ${eur(r.kept)}`) : cents(r.balance) > 0
+      ? html`<span title="${`A Avantio dá um «Balanço» de ${eur(r.balance)}, sem pagamento nem penalização no ficheiro`}">não conta</span>` : 'nada ficou'}`
+    : eur(r.gross));
   const active = rows.filter(r => !r.cancelled).length, gone = rows.length - active;
   const sub = `${count(active, 'reserva', 'reservas')}${gone ? ` e ${count(gone, 'cancelada', 'canceladas')}` : ''} com entrada ${when(d)}${res.more ? ' (só as primeiras)' : ''}`;
   // No computador, uma tabela; no telemóvel, cada reserva em duas linhas (sem deslizar para o lado).
@@ -377,6 +385,7 @@ function previewView(files, plan, check) {
   const booked = bookingTotals(items.filter(x => !x.cancelled)).gross, kept = bookingTotals(items.filter(x => x.cancelled)).gross;
   const fresh = items.length - check.existing;
   const paid = items.filter(withoutCleaning).length - check.known;
+  const short = items.filter(x => keptWithoutProof(x) > 0);
   const ask = names.filter(x => !x.saved && !x.auto), auto = names.filter(x => !x.saved && x.auto);
   const hn = houseNames(bk.d);
   const bad = files.filter(f => !f.ok);
@@ -389,6 +398,7 @@ function previewView(files, plan, check) {
           <li><span>IVA (${VAT}%)</span><b>${eur(t.vat)}</b></li>
           <li><span>Faturação (sem IVA)</span><b>${eur(t.revenue)}</b></li><li><span>Comissões das plataformas</span><b>${eur(t.fees)}</b></li><li><span>Fica depois das comissões</span><b>${eur(t.left)}</b></li></ul>`
       : html`<span><b>Não há reservas para carregar.</b></span>`}
+      ${short.length ? html`<span class="bk-note">${icon('alert', 'ico sm')} Em ${count(short.length, 'cancelamento', 'cancelamentos')}, o «Balanço» da Avantio não tem um pagamento ou uma penalização no ficheiro que o justifique: ${eur(short.reduce((a, x) => a + cents(keptWithoutProof(x)), 0) / 100)} ficam de fora.</span>` : ''}
       ${paid > 0 ? html`<span class="bk-note">${icon('alert', 'ico sm')} Em ${count(paid, 'reserva', 'reservas')} de plataformas o ficheiro já não traz a limpeza (o «Pendente de pagamento pela agência» é menor do que o aluguer, porque já foram pagas): nessas conta só o aluguer.</span>` : ''}
       ${bad.length ? html`<span class="fin-danger">${count(bad.length, 'ficheiro não se pode usar', 'ficheiros não se podem usar')}: veja a lista.</span>` : ''}
     </div>

@@ -81,13 +81,18 @@ const UPSERT = `INSERT INTO fin_bookings (ref, name, checkin, checkout, platform
     refunded = COALESCE(excluded.refunded, refunded), kept = COALESCE(excluded.kept, kept),
     import_id = excluded.import_id, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
 
+// O que conta de uma reserva cancelada: o que tem prova no ficheiro (o que o hóspede pagou menos o que se lhe devolveu,
+// ou a penalização prevista), nunca mais do que o «Balanço». A mesma regra de cancelledKept (public/js/financas/reservas.js).
+const KEPT = 'MAX(0, MIN(COALESCE(b.kept, 0), MAX(COALESCE(b.paid, 0) - ABS(COALESCE(b.refunded, 0)), COALESCE(b.penalty, 0))))';
+
 // Somas de um grupo de reservas: quantas (as canceladas à parte), o valor com IVA (as canceladas: o que ficou), as taxas
-// das plataformas, as noites e o que ficou das canceladas.
+// das plataformas, as noites, o que ficou das canceladas e o «Balanço» delas na Avantio (balance: pode ser mais, sem prova).
 const SUMS = `SUM(b.cancelled IS NULL) AS n, SUM(b.cancelled IS NOT NULL) AS cancelled,
-  SUM(CASE WHEN b.cancelled IS NULL THEN COALESCE(b.gross, 0) ELSE COALESCE(b.kept, 0) END) AS gross,
+  SUM(CASE WHEN b.cancelled IS NULL THEN COALESCE(b.gross, 0) ELSE ${KEPT} END) AS gross,
   SUM(CASE WHEN b.cancelled IS NULL THEN COALESCE(b.commission, 0) ELSE 0 END) AS fees,
   SUM(CASE WHEN b.cancelled IS NULL THEN MAX(julianday(b.checkout) - julianday(b.checkin), 0) END) AS nights,
-  SUM(CASE WHEN b.cancelled IS NOT NULL THEN COALESCE(b.kept, 0) ELSE 0 END) AS kept`;
+  SUM(CASE WHEN b.cancelled IS NOT NULL THEN ${KEPT} ELSE 0 END) AS kept,
+  SUM(CASE WHEN b.cancelled IS NOT NULL THEN MAX(COALESCE(b.kept, 0), 0) ELSE 0 END) AS balance`;
 const NAMES_JOIN = 'LEFT JOIN fin_booking_names n ON n.name = b.name';
 const BETWEEN = 'b.checkin BETWEEN ? AND ?';
 const days = p => [`${p.from}-01`, `${p.to}-31`];
@@ -150,7 +155,8 @@ export function registerBookings({ get, post, put }) {
     else if (q.has('nome')) { where = 'b.name = ?'; arg = q.get('nome'); }
     else if (q.has('plataforma')) { where = 'b.platform = ? AND COALESCE(n.ignored, 0) = 0'; arg = q.get('plataforma'); }
     else throw bad('Pedido inválido.');
-    const rows = await db.all(`SELECT b.ref, b.name, b.checkin, b.checkout, b.platform, b.rent, b.pending, b.gross, b.commission, b.cancelled, b.kept
+    const rows = await db.all(`SELECT b.ref, b.name, b.checkin, b.checkout, b.platform, b.rent, b.pending, b.gross, b.commission, b.cancelled,
+        ${KEPT} AS kept, b.kept AS balance
       FROM fin_bookings b ${NAMES_JOIN} WHERE ${where} AND ${BETWEEN} ORDER BY b.checkin, b.ref LIMIT ${MAX_LIST + 1}`, arg, ...days(p));
     return json({ rows: rows.slice(0, MAX_LIST), more: rows.length > MAX_LIST });
   });

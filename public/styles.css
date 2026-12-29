@@ -1299,6 +1299,7 @@ table.rh-exams th small{display:block;font-weight:400;font-size:12px;color:var(-
 .fin-danger{color:var(--crit-ink)}
 /* Finanças: reservas da Avantio (página Reservas e o carregamento dos ficheiros) */
 .bk-h2{font-size:15px;font-weight:700;margin:22px 0 8px}
+.bk-hint{margin:10px 0 0;font-size:13px;color:var(--muted)}
 .bk-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .bk-noplace{color:var(--warn-ink) !important}
 .bk-warn{border-color:var(--warn-line);background:var(--warn-wash);padding:14px 16px;margin:0 0 14px}
