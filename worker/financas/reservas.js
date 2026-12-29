@@ -62,6 +62,20 @@ const refsJson = list => JSON.stringify(list.filter(r => typeof r === 'string' &
 // Guardar (ou atualizar) as reservas de um pedido. Num ficheiro carregado outra vez, um valor vazio não apaga o que havia
 // e uma reserva cancelada continua cancelada. Uma reserva já paga deixa de trazer a limpeza no «Pendente»: com o mesmo
 // aluguer, fica o valor que já tinha (com a limpeza).
+// NEXT: o valor novo de cada coluna de uma reserva que já está na app (excluded: o que vem no ficheiro).
+const NEXT = {
+  name: 'excluded.name',
+  checkin: 'excluded.checkin',
+  checkout: 'COALESCE(excluded.checkout, checkout)',
+  platform: "CASE WHEN excluded.platform <> '' THEN excluded.platform ELSE platform END",
+  gross: `CASE WHEN excluded.gross IS NULL THEN gross
+      WHEN COALESCE(excluded.pending, 0) < COALESCE(excluded.rent_vat, excluded.rent, 0) AND excluded.rent IS rent AND gross > excluded.gross THEN gross
+      ELSE excluded.gross END`,
+  ...Object.fromEntries(['rent', 'rent_vat', 'commission', 'pending', 'cancelled', 'booked', 'amount', 'paid', 'penalty', 'refunded', 'kept']
+    .map(k => [k, `COALESCE(excluded.${k}, ${k})`])),
+};
+// Uma reserva que já está na app só se reescreve se alguma coisa mudar: o plano gratuito da Cloudflare só deixa escrever
+// 100 000 linhas por dia (contando os índices), e o ficheiro do ano carrega-se muitas vezes, quase sempre igual.
 const UPSERT = `INSERT INTO fin_bookings (ref, name, checkin, checkout, platform, rent, rent_vat, commission, pending, gross, cancelled, booked,
     amount, paid, penalty, refunded, kept, import_id, updated_by, updated_at)
   SELECT json_extract(value, '$.ref'), json_extract(value, '$.name'), json_extract(value, '$.checkin'), json_extract(value, '$.checkout'),
@@ -70,16 +84,9 @@ const UPSERT = `INSERT INTO fin_bookings (ref, name, checkin, checkout, platform
     json_extract(value, '$.amount'), json_extract(value, '$.paid'), json_extract(value, '$.penalty'), json_extract(value, '$.refunded'),
     json_extract(value, '$.kept'), ?1, ?2, ?3
   FROM json_each(?4) WHERE true
-  ON CONFLICT (ref) DO UPDATE SET name = excluded.name, checkin = excluded.checkin, checkout = COALESCE(excluded.checkout, checkout),
-    platform = CASE WHEN excluded.platform <> '' THEN excluded.platform ELSE platform END,
-    gross = CASE WHEN excluded.gross IS NULL THEN gross
-      WHEN COALESCE(excluded.pending, 0) < COALESCE(excluded.rent_vat, excluded.rent, 0) AND excluded.rent IS rent AND gross > excluded.gross THEN gross
-      ELSE excluded.gross END,
-    rent = COALESCE(excluded.rent, rent), rent_vat = COALESCE(excluded.rent_vat, rent_vat), commission = COALESCE(excluded.commission, commission),
-    pending = COALESCE(excluded.pending, pending), cancelled = COALESCE(excluded.cancelled, cancelled), booked = COALESCE(excluded.booked, booked),
-    amount = COALESCE(excluded.amount, amount), paid = COALESCE(excluded.paid, paid), penalty = COALESCE(excluded.penalty, penalty),
-    refunded = COALESCE(excluded.refunded, refunded), kept = COALESCE(excluded.kept, kept),
-    import_id = excluded.import_id, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
+  ON CONFLICT (ref) DO UPDATE SET ${Object.entries(NEXT).map(([k, v]) => `${k} = ${v}`).join(',\n    ')},
+    import_id = excluded.import_id, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+  WHERE ${Object.entries(NEXT).map(([k, v]) => `(${v}) IS NOT ${k}`).join('\n    OR ')}`;
 
 // O que conta de uma reserva cancelada: o que tem prova no ficheiro (o que o hóspede pagou menos o que se lhe devolveu,
 // ou a penalização prevista), nunca mais do que o «Balanço». A mesma regra de cancelledKept (public/js/financas/reservas.js).
@@ -221,7 +228,7 @@ export function registerBookings({ get, post, put }) {
     const first = sorted[0], last = sorted.at(-1);
     const theId = importId || crypto.randomUUID();
     const now = stamp();
-    await db.batch([
+    const [, saved] = await db.batch([
       importId
         ? db.stmt(`UPDATE fin_booking_imports SET added = added + ?, changed = changed + ?, cancelled = cancelled + ?,
             first_day = MIN(first_day, ?), last_day = MAX(last_day, ?) WHERE id = ?`, [counts.added, counts.changed, counts.cancelled, first, last, theId])
@@ -229,6 +236,10 @@ export function registerBookings({ get, post, put }) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [theId, JSON.stringify(files), counts.added, counts.changed, counts.cancelled, first, last, user.id, now]),
       db.stmt(UPSERT, [theId, user.id, now, JSON.stringify(items)]),
     ]);
-    return json({ ok: true, import_id: theId, ...counts });
+    // As que já estavam na app sem nada de novo não se reescreveram (changes: só as novas e as que mudaram).
+    const written = Number(saved?.meta?.changes);
+    const same = Number.isFinite(written) ? Math.min(counts.changed, Math.max(0, counts.added + counts.changed - written)) : 0;
+    if (same) await db.run('UPDATE fin_booking_imports SET changed = MAX(changed - ?, 0) WHERE id = ?', same, theId);
+    return json({ ok: true, import_id: theId, ...counts, changed: counts.changed - same, same });
   });
 }

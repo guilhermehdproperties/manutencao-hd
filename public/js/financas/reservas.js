@@ -93,7 +93,9 @@ const text = (v, max) => { const s = cleanName(typeof v === 'number' ? String(v)
 const refOf = v => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : null) : text(v, 40));
 const REF_OK = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,39}$/;
 
-export const MAX_ITEMS = 5000;
+// Reservas de cada carregamento: um ano da Avantio (alguns milhares) e os cancelamentos cabem. Cada reserva nova escreve 4 linhas
+// na base de dados (com os índices), e o plano gratuito da Cloudflare só deixa escrever 100 000 por dia.
+export const MAX_ITEMS = 15000;
 
 // As linhas de um ficheiro da Avantio: { kind: 'reservas' ou 'cancelamentos', items, skipped }. Cada item só leva os
 // campos das contas. skipped: linhas sem referência ou sem data de entrada (a linha dos totais não conta).

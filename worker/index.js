@@ -111,6 +111,10 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);
+      // O plano gratuito da Cloudflare só deixa ler e escrever um tanto por dia na base de dados (renova-se à meia-noite UTC).
+      if (/free tier daily row (read|write) limit/i.test(String(e?.message))) {
+        return json({ error: 'A base de dados chegou ao limite de hoje do plano gratuito da Cloudflare. Volte a tentar amanhã: o limite renova-se todos os dias.' }, 503);
+      }
       return json({ error: 'Ocorreu um erro no servidor. Tente outra vez.' }, 500);
     }
   },

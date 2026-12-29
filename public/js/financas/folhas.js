@@ -1,5 +1,6 @@
 // Folhas de cálculo lidas no browser (e no Node, nos testes), sem bibliotecas: CSV (separador ";", "," ou tabulação), XLS
-// (o formato antigo do Excel, em que a Avantio exporta os cancelamentos) e XLSX. Lê-se só a primeira folha: uma lista de
+// (o formato antigo do Excel, em que a Avantio exporta os cancelamentos), XLSX e o «XLS» que é uma página HTML com uma
+// tabela (como o das reservas e comissões da Avantio). Lê-se só a primeira folha: uma lista de
 // linhas, cada uma uma lista de células (texto, número ou null). As datas do Excel ficam números, como no próprio Excel
 // (dias desde 30/12/1899; com date1904, desde 01/01/1904).
 import { filesInZip, ZipError } from '../fleet/zip.js';
@@ -17,7 +18,44 @@ export async function readSheet(bytes) {
   if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) throw new SheetError(NOT_SHEET); // %PDF
   const text = decodeText(bytes);
   if (text.includes('\u0000')) throw new SheetError(NOT_SHEET);
+  if (isHtml(text)) return { rows: readHtml(text), date1904: false };
   return { rows: readCsv(text), date1904: false };
+}
+
+/* ---------- HTML ---------- */
+
+// O «XLS» de alguns relatórios (o das reservas e comissões da Avantio, por exemplo) é uma página HTML com uma tabela,
+// que o Excel abre como se fosse uma folha.
+const isHtml = text => /^\s*</.test(text) && /<table\b/i.test(text);
+
+// Entidades de HTML: as numéricas, as do XML, o espaço (&nbsp;) e as letras com acento (&atilde;, &ccedil;, …).
+const HTML_NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ordm: 'º', ordf: 'ª', euro: '€' };
+const MARKS = { acute: '\u0301', grave: '\u0300', tilde: '\u0303', circ: '\u0302', uml: '\u0308', cedil: '\u0327' };
+function htmlEntity(m, e) {
+  if (e[0] === '#') {
+    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+  }
+  if (HTML_NAMED[e]) return HTML_NAMED[e];
+  const a = e.match(/^([a-zA-Z])(acute|grave|tilde|circ|uml|cedil)$/);
+  return a ? (a[1] + MARKS[a[2]]).normalize('NFC') : m;
+}
+// O texto de uma célula: sem as etiquetas (<b>, <span>, …), com as entidades e os espaços arrumados.
+const htmlCell = s => s.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, htmlEntity).replace(/\s+/g, ' ');
+
+// As linhas das tabelas da página, por ordem: cada <tr> é uma linha e cada <td> (ou <th>) uma célula; uma célula que
+// ocupa várias colunas (colspan) deixa as seguintes vazias.
+export function readHtml(text) {
+  const page = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, '');
+  return page.split(/<tr\b[^>]*>/i).slice(1).map(tr => {
+    const row = [];
+    for (const m of tr.split(/<\/(?:tr|table)>/i)[0].matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)(?=<\/t[dh]>|<t[dh]\b|$)/gi)) {
+      row.push(cellText(htmlCell(m[2])));
+      const span = Math.min(Number(/\bcolspan\s*=\s*["']?(\d+)/i.exec(m[1])?.[1]) || 1, 100);
+      for (let i = 1; i < span; i++) row.push(null);
+    }
+    return row;
+  });
 }
 
 /* ---------- CSV ---------- */
@@ -41,6 +79,10 @@ function delimiterOf(text) {
 
 const cellText = s => { const t = s.trim(); return t === '' ? null : t; };
 
+// O CSV da Avantio escreve o "&" dos nomes como "&amp;", sem aspas: com o separador ";", esse ";" não separa células
+// (senão, as colunas dessa linha ficavam desalinhadas). Só as entidades conhecidas, para não colar células de verdade.
+const ENTITY_END = /&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos|nbsp|ordm|ordf|euro|[a-z](?:acute|grave|tilde|circ|uml|cedil))$/i;
+
 export function readCsv(text) {
   const d = delimiterOf(text);
   const rows = [];
@@ -50,7 +92,9 @@ export function readCsv(text) {
     if (q) {
       if (ch !== '"') cell += ch;
       else if (text[i + 1] === '"') { cell += '"'; i++; } else q = false;
-    } else if (ch === '"' && cell.trim() === '') { cell = ''; q = true; } else if (ch === d) { row.push(cellText(cell)); cell = ''; } else if (ch === '\n' || ch === '\r') {
+    } else if (ch === '"' && cell.trim() === '') { cell = ''; q = true; } else if (ch === d && d === ';' && cell.includes('&') && ENTITY_END.test(cell.slice(-12))) {
+      cell += ch;
+    } else if (ch === d) { row.push(cellText(cell)); cell = ''; } else if (ch === '\n' || ch === '\r') {
       row.push(cellText(cell)); rows.push(row); row = []; cell = '';
       if (ch === '\r' && text[i + 1] === '\n') i++;
     } else cell += ch;

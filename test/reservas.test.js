@@ -179,6 +179,35 @@ test('CSV: o separador mais usado, aspas, acentos de outros sistemas e UTF-16', 
   assert.deepEqual((await readSheet(latin1)).rows[0], ['Alojamento', 'Referência reserva']);
   const utf16 = new Uint8Array([0xff, 0xfe, ...[...'Alojamento;Casa do Rio'].flatMap(ch => [ch.charCodeAt(0), 0])]);
   assert.deepEqual((await readSheet(utf16)).rows[0], ['Alojamento', 'Casa do Rio']);
+  // O CSV da Avantio escreve o "&" dos nomes como "&amp;", sem aspas: o ";" da entidade não separa células. Um "&" que
+  // não é uma entidade conhecida separa como sempre.
+  assert.deepEqual(readCsv('a;b;c\n1;Casa do Rio &amp; Mar &#233;;x\n2;Casa&Vale;y\n'),
+    [['a', 'b', 'c'], ['1', 'Casa do Rio &amp; Mar &#233;', 'x'], ['2', 'Casa&Vale', 'y']]);
+  const amp = avantioRows(await readSheet(bytesOf(RES_CSV.replace('Casa do Rio - Vista Mar', 'Casa do Rio &amp; Mar - Vista Mar'))));
+  assert.deepEqual(amp.items.find(x => x.ref === '90000002'), { ...avantioRows(await readSheet(bytesOf(RES_CSV))).items[1], name: 'Casa do Rio & Mar - Vista Mar' });
+});
+
+// O «XLS» das reservas e comissões da Avantio é uma página HTML com uma tabela (o Excel abre-a como se fosse uma folha):
+// o título numa célula que ocupa a linha toda, o cabeçalho e os totais a negrito e as definições do Excel num comentário.
+const htmlXls = rows => bytesOf(`
+  <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+  <meta http-equiv="content-type" content="application/vnd.ms-excel; charset=UTF-8"/>
+  <head><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Teste</x:Name></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>
+  <body><table>${rows.map((r, i) => `<tr>${r.map(v => (i === 0 ? `<td colspan="${RES_HEAD.length}">${v}</td>`
+    : i === 1 || i === rows.length - 1 ? `<td><b>${v}</b></td>` : `<td>${v}</td>`)).join('')}</tr>`).join('\n')}</table></body></html>`);
+
+test('XLS que é uma página HTML (o das reservas e comissões da Avantio): lê-se o mesmo que no CSV', async () => {
+  const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const rows = readCsv(RES_CSV).filter(r => r.some(v => v !== null)).map(r => r.map(esc));
+  const sheet = await readSheet(htmlXls(rows));
+  assert.deepEqual(sheet.rows[0], ['Reservas e comissões por portal', ...Array(RES_HEAD.length - 1).fill(null)]);
+  assert.deepEqual(sheet.rows[1], RES_HEAD);
+  assert.deepEqual(avantioRows(sheet), avantioRows(await readSheet(bytesOf(RES_CSV))));
+  // O "&" e os acentos como entidades, quebras de linha e etiquetas dentro das células.
+  rows[3][4] = 'Casa do Rio &amp; Mar<br>Vista &#77;ar &atilde; &nbsp;';
+  rows[3][7] = '<span class="x">Airbnb.com</span>';
+  const odd = avantioRows(await readSheet(htmlXls(rows)));
+  assert.deepEqual([odd.items[1].name, odd.items[1].platform], ['Casa do Rio & Mar Vista Mar ã', 'Airbnb.com']);
 });
 
 test('ficheiro das reservas: as colunas pelo nome, sem a linha dos totais e sem os nomes dos clientes e dos hóspedes', async () => {
@@ -512,4 +541,24 @@ test('cancelamentos sem prova: o «Balanço» sem pagamento nem penalização n�
   // As contas das casas não mudam.
   const [row] = rentRows((await call('GET', '/api/financas/rendas?mes=2026-12', fin)).data, '2026-12');
   assert.deepEqual([row.revenue, row.bookings.cancelled], [2183.55, 2]);
+});
+
+test('carregar outra vez o mesmo ficheiro: as reservas iguais não se reescrevem (a base de dados tem uma quota diária)', async () => {
+  const send = list => call('POST', '/api/financas/reservas', fin, { files: FILES.slice(0, 1), items: list });
+  const b = { ref: '90000030', name: 'Casa da Serra', checkin: '2027-02-01', checkout: '2027-02-03', platform: 'Booking.com', rent: 500, rent_vat: 500, commission: 75, pending: 560 };
+  const first = await send([b]);
+  assert.deepEqual([first.data.added, first.data.changed, first.data.same], [1, 0, 0]);
+  const again = await send([b, { ...b, ref: '90000031' }]);
+  assert.deepEqual([again.data.added, again.data.changed, again.data.same], [1, 0, 1]);
+  assert.equal((await db.first('SELECT import_id FROM fin_bookings WHERE ref = ?', b.ref)).import_id, first.data.import_id); // não se reescreveu
+  assert.deepEqual(await db.first('SELECT added, changed FROM fin_booking_imports WHERE id = ?', again.data.import_id), { added: 1, changed: 0 });
+  // Um valor diferente: essa reescreve-se.
+  const changed = await send([{ ...b, commission: 80 }, { ...b, ref: '90000031' }]);
+  assert.deepEqual([changed.data.added, changed.data.changed, changed.data.same], [0, 1, 1]);
+  assert.deepEqual(await db.first('SELECT commission, import_id FROM fin_bookings WHERE ref = ?', b.ref), { commission: 80, import_id: changed.data.import_id });
+  // Já paga (o ficheiro deixa de trazer a limpeza): muda o «Pendente», mas o valor com a limpeza fica; da vez seguinte,
+  // igual, já não se reescreve.
+  const paid = { ...b, commission: 80, pending: 0 };
+  assert.deepEqual([(await send([paid])).data.changed, (await db.first('SELECT gross FROM fin_bookings WHERE ref = ?', b.ref)).gross], [1, 560]);
+  assert.deepEqual([(await send([paid])).data.same, (await db.first('SELECT gross FROM fin_bookings WHERE ref = ?', b.ref)).gross], [1, 560]);
 });

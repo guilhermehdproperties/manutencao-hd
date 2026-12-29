@@ -14,6 +14,7 @@ import { periodBar, periodOf, periodHref, wideScreen } from './views.js';
 
 const CHUNK = 400; // reservas por pedido (o servidor aceita até 500)
 const NAMES_CHUNK = 400;
+const CHECK_CHUNK = 2000; // referências por pedido, antes de guardar (o servidor aceita até 6000)
 const ACCEPT = '.csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const collator = new Intl.Collator('pt', { numeric: true, sensitivity: 'base' });
 const nf = new Intl.NumberFormat('pt-PT');
@@ -417,6 +418,20 @@ function previewView(files, plan, check) {
       <ul class="bk-files">${auto.map(x => html`<li><span>${x.name}</span><b>${hn.get(x.match.house_id)}</b></li>`)}</ul></details>` : ''}`;
 }
 
+// Quantas das reservas escolhidas já estão na app, quantas das canceladas estavam por cancelar e quantas das já pagas
+// tinham a limpeza: aos bocados (o ficheiro de um ano tem milhares de referências).
+async function checkItems(items) {
+  const out = { existing: 0, to_cancel: 0, known: 0 };
+  for (let i = 0; i < items.length; i += CHECK_CHUNK) {
+    const part = items.slice(i, i + CHECK_CHUNK);
+    const r = await api('/financas/reservas/ver', { method: 'POST', body: {
+      refs: part.map(x => x.ref), cancelled_refs: part.filter(x => x.cancelled).map(x => x.ref), paid_refs: part.filter(withoutCleaning).map(x => x.ref),
+    } });
+    for (const k of Object.keys(out)) out[k] += Number(r[k]) || 0;
+  }
+  return out;
+}
+
 async function saveAll(plan, files, picks, btn) {
   const names = [
     ...plan.names.filter(x => !x.saved && x.auto).map(x => ({ name: x.name, house_id: x.match.house_id, how: x.match.how })),
@@ -425,14 +440,14 @@ async function saveAll(plan, files, picks, btn) {
   ];
   for (let i = 0; i < names.length; i += NAMES_CHUNK) await api('/financas/reservas/nomes', { method: 'PUT', body: { names: names.slice(i, i + NAMES_CHUNK) } });
   const list = plan.ok.map(f => ({ name: f.name, kind: f.kind, rows: f.items.length, skipped: f.skipped }));
-  const out = { added: 0, changed: 0, cancelled: 0 };
+  const out = { added: 0, changed: 0, same: 0, cancelled: 0 };
   let importId = null;
   for (let i = 0; i < plan.items.length; i += CHUNK) {
     btn.textContent = `A guardar… ${nf.format(Math.min(i + CHUNK, plan.items.length))} de ${nf.format(plan.items.length)}`;
     try {
       const res = await api('/financas/reservas', { method: 'POST', body: { import_id: importId, files: importId ? undefined : list, items: plan.items.slice(i, i + CHUNK) } });
       importId = res.import_id;
-      out.added += res.added; out.changed += res.changed; out.cancelled += res.cancelled;
+      for (const k of Object.keys(out)) out[k] += Number(res[k]) || 0;
     } catch (err) {
       if (!i) throw err;
       throw new Error(`${err.message} Já ficaram guardadas ${count(i, 'reserva', 'reservas')}; volte a escolher os ficheiros para guardar as restantes (as guardadas não se repetem).`);
@@ -476,11 +491,11 @@ function openUpload() {
       files = await readFiles(chosen);
       if (!alive()) return;
       plan = planOf(files, bk.d);
-      if (plan.items.length > MAX_ITEMS) { fail(`Estes ficheiros têm ${count(plan.items.length, 'reserva', 'reservas')}. Escolha menos de cada vez (no máximo ${nf.format(MAX_ITEMS)}).`); return; }
-      const refs = plan.items.map(x => x.ref);
-      check = plan.items.length
-        ? await api('/financas/reservas/ver', { method: 'POST', body: { refs, cancelled_refs: plan.items.filter(x => x.cancelled).map(x => x.ref), paid_refs: plan.items.filter(withoutCleaning).map(x => x.ref) } })
-        : { existing: 0, to_cancel: 0, known: 0 };
+      if (plan.items.length > MAX_ITEMS) {
+        fail(`Estes ficheiros têm ${count(plan.items.length, 'reserva', 'reservas')}: de cada vez, a app aceita até ${nf.format(MAX_ITEMS)}. Exporte da Avantio um período mais curto (por exemplo, um ano de cada vez).`);
+        return;
+      }
+      check = await checkItems(plan.items);
     } catch (err) {
       if (alive()) fail(err.message || 'Não foi possível ler os ficheiros.');
       return;
@@ -498,7 +513,7 @@ function openUpload() {
       try {
         const res = await saveAll(plan, files, picks, save);
         closeModal();
-        toast(`Reservas guardadas: ${count(res.added, 'nova', 'novas')}, ${count(res.changed, 'atualizada', 'atualizadas')}${res.cancelled ? `, ${count(res.cancelled, 'cancelada', 'canceladas')}` : ''}.`);
+        toast(`Reservas guardadas: ${count(res.added, 'nova', 'novas')}, ${count(res.changed, 'atualizada', 'atualizadas')}${res.cancelled ? `, ${count(res.cancelled, 'cancelada', 'canceladas')}` : ''}${res.same ? `; ${count(res.same, 'já estava na app, sem mudanças', 'já estavam na app, sem mudanças')}` : ''}.`);
         await show({ keepScroll: true });
       } catch (err) { toast(err.message, true); }
     }));
